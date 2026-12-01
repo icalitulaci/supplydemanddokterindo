@@ -353,6 +353,7 @@ const inferred = r => (D.specialties[r[0]].floor && r[3] > 0) || r[4] > 0 ? `<di
 let map, markerLayer, layersControl, canvasRenderer, colorBy = store.get("colorBy", "need");
 let legendMin = narrow.matches; // the legend starts folded on phones, where it would cover the map
 let showSpots = store.get("casnSpots", "1") === "1";
+let showHosps = store.get("casnHosps", "1") === "1"; // with the openings filter on, hospital pins can be switched off
 const LETTER_ZOOM = 10; // from this zoom on, pins grow and show the class letter
 const COUNT_ZOOM = 8; // with the openings filter on, pins show their number of openings from this zoom on
 let fontBody = null;
@@ -487,7 +488,7 @@ function renderMap() {
     for (const [s, n] of spots) if (s !== state.spot) markerLayer.addLayer(spotMarker(s).setStyle(spotStyle(s, n, false)));
   }
   // Canvas draws in insertion order: Low first, High on top, the selected hospital last.
-  const list = visibleHospitals(f).filter(h => h.marker)
+  const list = (on && !showHosps ? [] : visibleHospitals(f)).filter(h => h.marker)
     .map(h => [h, levelOf(h, f), h === state.selected, on ? hospCount(h, f) : 0])
     .sort((a, b) => a[2] - b[2] || a[1] - b[1]);
   for (const [h, level, sel, n] of list) markerLayer.addLayer(h.marker.setStyle(styleFor(h, level, sel, n)));
@@ -504,10 +505,11 @@ function casnLegendHTML(f, hospitals, spots) {
   const openings = hospitals.reduce((s, x) => s + x[3], 0) + spots.reduce((s, x) => s + x[1], 0);
   const unplaced = C.units.filter(u => !u.loc).reduce((s, u) => s + unitCount(u, f), 0);
   return `<div class="legend-casn"><h4>${esc(t("casn.title", what))}</h4>
-    <div class="row"><span>${pinSVG(2)}${esc(t("casn.hosp"))}</span></div>
+    ${showHosps ? `<div class="row"><span>${pinSVG(2)}${esc(t("casn.hosp"))}</span></div>` : ""}
     <div class="row"><span>${badgeSVG(3)}${esc(t("casn.unit"))}</span></div>
     <div class="row"><span>${badgeSVG(5, true)}${esc(t("casn.unitKab"))}</span></div>
     ${labelMode() % 2 ? "" : `<div class="note">${esc(t("casn.zoomHint"))}</div>`}
+    <label class="check"><input type="checkbox" id="casnHosps"${showHosps ? " checked" : ""}> ${esc(t("casn.showHosps"))}</label>
     <label class="check"><input type="checkbox" id="casnSpots"${showSpots ? " checked" : ""}> ${esc(t("casn.showUnits"))}</label>
     ${showSpots && spotsHidden(f) ? `<div class="note">${esc(t("casn.hiddenUnits"))}</div>` : ""}
     <div class="note">${esc(t("casn.shown", num(openings), num(hospitals.length + spots.length)))}
@@ -525,7 +527,7 @@ function renderLegend(f, hospitals, spots) {
   el.innerHTML = `
     <button type="button" class="ghost legend-toggle" id="legendToggle" aria-expanded="${!legendMin}">${esc(legendMin ? t("legend.show") : t("legend.hide"))}</button>
     ${on ? casnLegendHTML(f, hospitals, spots) : ""}
-    <div class="seg" role="group">
+    ${on && !showHosps ? "" : `<div class="seg" role="group">
       <button type="button" class="${colorBy === "need" ? "" : "ghost"}" data-color="need">${esc(t("legend.colorNeed"))}</button>
       <button type="button" class="${colorBy === "class" ? "" : "ghost"}" data-color="class">${esc(t("legend.colorClass"))}</button></div>
     ${colorBy === "class"
@@ -535,9 +537,10 @@ function renderLegend(f, hospitals, spots) {
     <div><h4>${esc(t("legend.shape"))}</h4><div class="row">${OWNERS.map(shp).join("")}</div></div>
     <div><h4>${esc(t("legend.size"))}</h4><div class="row">${SIZE_STEPS.map(([, px], i) => `<span>${shapeSVG("circle", px, "transparent", css("--muted"))}${esc(t("sizes")[i])}</span>`).join("")}</div></div>
     <div class="row"><span>${shapeSVG("circle", 13, css("--low"), css("--approx"), true, 2)}${esc(t("legend.approx"))}</span></div>
-    ${on ? "" : `<div class="note">${esc(t("legend.shown", num(shown)))}</div>`}`;
+    ${on ? "" : `<div class="note">${esc(t("legend.shown", num(shown)))}</div>`}`}`;
   $("legendToggle").onclick = () => { legendMin = !legendMin; renderLegend(f, hospitals, spots); };
   if ($("casnSpots")) $("casnSpots").onchange = e => { showSpots = e.target.checked; store.set("casnSpots", showSpots ? "1" : "0"); renderMap(); };
+  if ($("casnHosps")) $("casnHosps").onchange = e => { showHosps = e.target.checked; store.set("casnHosps", showHosps ? "1" : "0"); renderMap(); };
   el.querySelectorAll("[data-color]").forEach(b => b.onclick = () => { colorBy = b.dataset.color; store.set("colorBy", colorBy); renderMap(); });
 }
 
