@@ -199,6 +199,7 @@ tr.spot input[type="text"] { display: block; width: 220px; margin-bottom: 4px; }
 .f-casn .ms-btn:not(.active) { color: var(--muted); }
 .legend-casn { display: grid; gap: 5px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
 .legend-casn h4 { color: var(--ink); }
+.legend-casn:last-child { border-bottom: 0; padding-bottom: 0; }
 .legend label.check { display: flex; gap: 6px; align-items: center; cursor: pointer; }
 .legend label.check input { accent-color: var(--accent); margin: 0; }
 .casn-box { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; margin: 4px 0 12px; }
