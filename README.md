@@ -5,7 +5,7 @@ Every hospital gets a **need score from 0 to 100 for each specialty. Higher mean
 
 - **Hosted read-only copy:** https://icalitulaci.github.io/supplydemanddokterindo/
 - **Scoring rules:** [`specialist-demand-dashboard-prompt.md`](specialist-demand-dashboard-prompt.md), also explained in the app under "How the score works".
-- **CPNS 2026 openings:** the "CPNS 2026 openings" filter puts the Kemenkes CPNS 2026 needs list for medical staff ([casn.kemkes.go.id](https://casn.kemkes.go.id/KebutuhanTeknis.rpd)) on the map. Pick "Profesi dokter" (or any other qualification) to see every hospital and puskesmas with an opening, with the number of openings on each pin. Openings do not change the need score.
+- **Two maps:** "Hospital map" shows the need scores. "CPNS openings" is a separate map of the Kemenkes CPNS 2026 needs list for medical staff ([casn.kemkes.go.id](https://casn.kemkes.go.id/KebutuhanTeknis.rpd)). It shows only the places with openings, hospitals and puskesmas alike, with the number of openings on each marker. It starts on "Profesi dokter", and any other qualification can be picked. A hospital's details link to its openings, and the openings link back to its need scores. Openings do not change the need score.
 - **Phones:** the dashboard works on small screens. Filters fold behind a "Filters" button, and hospital details open as a bottom sheet.
 - **Area check options:** under Settings you can choose how "few doctors in this area" is measured: compared with other areas (original), national priority targets (Kemenkes 7 basic specialists and KMK 1277/2024), global recommended ratios (WFSA, Lancet Commission), or doctors reachable within 50 km.
 
