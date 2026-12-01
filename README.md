@@ -5,6 +5,8 @@ Every hospital gets a **need score from 0 to 100 for each specialty. Higher mean
 
 - **Hosted read-only copy:** https://icalitulaci.github.io/supplydemanddokterindo/
 - **Scoring rules:** [`specialist-demand-dashboard-prompt.md`](specialist-demand-dashboard-prompt.md), also explained in the app under "How the score works".
+- **CPNS 2026 openings:** the "CPNS 2026 openings" filter puts the Kemenkes CPNS 2026 needs list for medical staff ([casn.kemkes.go.id](https://casn.kemkes.go.id/KebutuhanTeknis.rpd)) on the map. Pick "Profesi dokter" (or any other qualification) to see every hospital and puskesmas with an opening, with the number of openings on each pin. Openings do not change the need score.
+- **Phones:** the dashboard works on small screens. Filters fold behind a "Filters" button, and hospital details open as a bottom sheet.
 - **Area check options:** under Settings you can choose how "few doctors in this area" is measured: compared with other areas (original), national priority targets (Kemenkes 7 basic specialists and KMK 1277/2024), global recommended ratios (WFSA, Lancet Commission), or doctors reachable within 50 km.
 
 > **Estimates, not facts.** All data is self-reported by hospitals and doctors in government systems and has not been checked on the ground.
@@ -31,6 +33,9 @@ Running locally also lets you save KMK match reviews and spot-check results. The
 | `data/population_kabkota.csv` | Dukcapil (Kemendagri) population per kab/kota | `python scripts/fetch_population.py` |
 | `data/kmk1277_kjsu_kia.csv` | KMK HK.01.07/MENKES/1277/2024 network hospitals and target tiers | `scripts/extract_kmk1277.py` (from the PDF) |
 | `data/spot_check.csv` | Manual spot check of high-need flags | `python scripts/spot_check_sample.py`, then fill in via the app |
+| `data/casn_formasi.json` | SSCASN Kemenkes: CPNS 2026 openings for medical staff (jabatan, qualification, openings, work unit) | `python scripts/fetch_casn.py` |
+| `data/casn_matches_confirmed.csv` | Hand-checked CPNS work units: SIRS hospital, or kab/kota for hospitals missing from SIRS | edit by hand |
+| `data/wilayah_desa.csv.gz` | Village coordinates from the npm package [geografis](https://github.com/drizki/geografis) 1.3.2 (MIT, Kemendagri codes), used to place puskesmas | `python scripts/fetch_places.py` |
 
 After refreshing any of these, run `python app.py --rebuild`.
 
@@ -39,6 +44,7 @@ After refreshing any of these, run `python app.py --rebuild`.
 - `scoring.py`: the need score (pure functions). Tests: `python -m unittest tests.test_scoring`
 - `specialties.py`, `regions.py`: map SIRS labels and place names to shared codes
 - `kmk_match.py`, `dreams_match.py`: match KMK and DREAMS hospitals to SIRS
+- `casn_match.py`: puts CPNS openings on the map (`dashboard/casn.json`). Hospitals are matched to SIRS by name. Puskesmas are placed at the kecamatan or desa in their name, or else at the middle of their kab/kota. Tests: `python -m unittest tests.test_casn`
 - `build_dashboard.py`: computes everything into `dashboard/data.json`
 - `app.py`: local server; `dashboard/`: the web app (also what GitHub Pages serves)
 

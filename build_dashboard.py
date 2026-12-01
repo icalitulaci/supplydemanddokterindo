@@ -13,6 +13,7 @@ import statistics
 import time
 from collections import Counter, defaultdict
 
+import casn_match
 import dreams_match
 import kmk_match
 from regions import kab_key, kab_match, province_key
@@ -343,6 +344,7 @@ def main():
     print(f"{len(out_h)} hospitals × {len(SPECIALTIES)} specialties; labels {dict(label_counts)}; "
           f"KMK matched {quality['kmk_matched']}/{quality['kmk_total']}; "
           f"{os.path.getsize(OUT) // 1024} KB in {time.time() - started:.1f}s")
+    casn_match.build(payload)  # CPNS openings for the map filter (dashboard/casn.json)
     return payload
 
 

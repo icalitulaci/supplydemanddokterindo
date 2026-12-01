@@ -50,7 +50,7 @@ a { color: var(--accent); }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-.app { display: grid; grid-template-columns: 190px 1fr; height: 100%; }
+.app { display: grid; grid-template-columns: 190px 1fr; height: 100%; height: 100dvh; }
 .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 2px; min-height: 0; }
 .brand { font-weight: 700; font-size: 15px; padding: 2px 10px 14px; letter-spacing: -0.01em; }
 .rail a { text-decoration: none; color: var(--ink); padding: 8px 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; }
@@ -79,7 +79,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 #map { position: absolute; inset: 0; background: var(--bg); }
 .leaflet-container { font-family: var(--font-body); }
-.legend { position: absolute; left: 12px; bottom: 22px; z-index: 500; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; display: grid; gap: 8px; max-width: 280px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.08); }
+.legend { position: absolute; left: 12px; bottom: 22px; z-index: 500; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; display: grid; gap: 8px; max-width: 290px; max-height: calc(100% - 150px); overflow-y: auto; box-shadow: 0 2px 10px rgb(0 0 0 / 0.08); }
 .legend h4 { margin: 0 0 3px; font-size: 11px; color: var(--muted); font-weight: 600; letter-spacing: 0.03em; }
 .legend .row { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .legend .row span { display: inline-flex; align-items: center; gap: 5px; }
@@ -123,6 +123,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .bars { display: grid; gap: 4px; max-width: 760px; }
 .bar-row { display: grid; grid-template-columns: 230px 1fr 60px; gap: 10px; align-items: center; font-size: 13px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
 .bar-row:hover { background: var(--accent-soft); }
+.bars.pick .bar-row { grid-template-columns: 1fr; padding: 6px 8px; }
 .bar-track { height: 12px; background: var(--low-soft); border-radius: 3px; overflow: hidden; }
 .bar-track i { display: block; height: 100%; background: var(--high); }
 
@@ -164,14 +165,7 @@ tr.spot input[type="text"] { display: block; width: 220px; margin-bottom: 4px; }
 .loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); font-size: 15px; color: var(--muted); z-index: 2000; }
 .empty { color: var(--muted); padding: 20px 0; }
 
-@media (max-width: 860px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .rail { flex-direction: row; overflow-x: auto; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .brand, .rail-foot { display: none; }
-  .rail a { white-space: nowrap; }
-  .page { padding: 16px; }
-  .bar-row { grid-template-columns: 130px 1fr 44px; }
-}
+/* Phones and small tablets: see the end of this file. */
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* Multi-select filter dropdowns */
@@ -197,3 +191,87 @@ tr.spot input[type="text"] { display: block; width: 220px; margin-bottom: 4px; }
 .settings .area-methods label { align-items: flex-start; }
 .settings .area-methods input { margin-top: 3px; }
 .settings .area-methods p { margin: 0; }
+
+/* CPNS 2026 openings */
+.filters .f-more { display: contents; } /* desktop: the folded filters sit in the same row */
+.f-toggle, .ms-done { display: none; }
+.f-casn .ms-btn { border-color: var(--accent); }
+.f-casn .ms-btn:not(.active) { color: var(--muted); }
+.legend-casn { display: grid; gap: 5px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.legend-casn h4 { color: var(--ink); }
+.legend label.check { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.legend label.check input { accent-color: var(--accent); margin: 0; }
+.casn-box { border: 1px solid var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 10px 12px; display: grid; gap: 6px; margin: 4px 0 12px; }
+.drawer .casn-box { margin: 0; }
+.casn-box h3 { margin: 0; font-size: 14px; }
+.casn-box p { margin: 0; }
+.casn-box > button { justify-self: start; }
+.openings { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.openings li { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: baseline; font-size: 13px; }
+.openings li b { color: var(--accent); min-width: 2.2em; text-align: right; }
+.openings li .note { display: block; font-size: 11.5px; }
+.openings-more summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+.openings-more[open] summary { margin-bottom: 6px; }
+
+/* Phones and small tablets */
+@media (max-width: 860px) {
+  .app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .rail { flex-direction: row; overflow-x: auto; padding: 6px 10px; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .brand, .rail-foot { display: none; }
+  .rail a { white-space: nowrap; }
+  .page { padding: 16px 16px 32px; }
+  .page h1 { font-size: 19px; }
+  .bar-row { grid-template-columns: 120px 1fr 44px; font-size: 12.5px; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi b { font-size: 21px; }
+  .matrix { max-height: 70vh; max-height: 70dvh; }
+  .matrix td.sticky { min-width: 140px; max-width: 160px; }
+  /* iOS zooms into inputs under 16px */
+  input[type="search"], input[type="text"], input[type="number"], select { font-size: 16px; }
+
+  /* Filter bar: search, the openings filter and a "Filters" button; the rest folds away. */
+  .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; padding: 8px 12px; }
+  .filters.no-casn { grid-template-columns: minmax(0, 1fr) auto; }
+  .filters .f, .filters > label { min-width: 0; }
+  #f-q { width: 100%; max-width: none; }
+  .ms-btn { min-width: 0; max-width: none; width: 100%; }
+  .f-toggle { display: inline-flex; align-items: center; gap: 4px; align-self: end; white-space: nowrap; }
+  .f-toggle .badge { background: var(--accent); }
+  .filters .f-more { display: none; }
+  .filters.open .f-more { display: grid; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .filters.open #f-reset { justify-self: start; align-self: end; }
+
+  /* Dropdown lists open as a bottom sheet over a dimmed page. */
+  .ms-pop, .ms-pop.right { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; margin: 0;
+    border-radius: 14px 14px 0 0; max-height: 75vh; max-height: 75dvh; padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35); grid-template-rows: auto auto minmax(0, 1fr); }
+  .ms-list { max-height: none; overflow-y: auto; }
+  .ms-done { display: inline-block; }
+  .ms-actions { gap: 8px; }
+  .ms-actions .ms-count { margin-right: auto; }
+
+  /* Map: compact notice, folded legend, and the hospital drawer as a bottom sheet. */
+  .notice { top: 8px; left: 54px; right: 8px; margin: 0; max-width: none; font-size: 12px; padding: 6px 30px 6px 10px; }
+  .legend { left: 8px; bottom: 24px; max-width: calc(100% - 16px); max-height: calc(100% - 110px); padding: 8px 10px; }
+  .legend.min { padding: 0; border: 0; background: none; box-shadow: none; }
+  .legend.min .legend-toggle { background: var(--panel); box-shadow: 0 2px 10px rgb(0 0 0 / 0.15); }
+  .drawer-open .legend, .drawer-open .notice { display: none; }
+  .drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 58%; border-radius: 14px 14px 0 0;
+    padding: 18px 14px calc(14px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 24px rgb(0 0 0 / 0.18); }
+  .drawer::before { content: ""; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line); }
+  .leaflet-control-attribution { font-size: 10px; }
+}
+@media (max-width: 380px) {
+  .filters { grid-template-columns: minmax(0, 1fr) auto; }
+  .filters .f-casn { grid-column: 1 / -1; grid-row: 2; }
+}
+/* Touch screens: bigger targets */
+@media (pointer: coarse) {
+  button, .ms-btn, #f-q { min-height: 40px; }
+  .rail a { padding: 10px 12px; }
+  .ms-list label { padding: 10px 8px; }
+  .ms-list input[type="checkbox"] { width: 20px; height: 20px; }
+  .close { padding: 8px 12px; font-size: 24px; }
+  .legend button, .legend .seg button { min-height: 34px; }
+}

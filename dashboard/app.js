@@ -32,7 +32,8 @@ function applyTheme() {
 
 // ---------- helpers ----------
 let D = null;
-const state = { view: "map", selected: null, specLimit: PAGE_SIZE, hospLimit: HOSP_PAGE, allSpecs: false, canSave: false };
+const state = { view: "map", selected: null, spot: null, specLimit: PAGE_SIZE, hospLimit: HOSP_PAGE, allSpecs: false, canSave: false };
+const narrow = matchMedia("(max-width: 860px)");
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -122,6 +123,69 @@ function applyAreaMethod() {
 }
 const areaNote = () => `<p class="note">${esc(t("area.current", areaName()))} <a href="#settings">${esc(t("area.change"))}</a></p>`;
 
+// ---------- CPNS 2026 openings ----------
+// casn.json comes from casn_match.py. rows: [unit, qualification, jabatan, openings]. A unit is a hospital
+// (hid = SIRS id, drawn on its pin) or a puskesmas/other unit with its own point (loc kec, desa or kab).
+// Units sharing a point form one "spot" marker. Openings never change the need score.
+let C = null;
+async function loadCasn() {
+  try {
+    const res = await fetch("casn.json", { cache: "no-store" });
+    if (!res.ok) return;
+    C = await res.json();
+  } catch (e) { C = null; return; }
+  C.byHosp = new Map();
+  const spots = new Map();
+  C.units.forEach(u => { u.rows = []; });
+  for (const r of C.rows) C.units[r[0]].rows.push(r);
+  for (const u of C.units) {
+    if (u.hid) (C.byHosp.get(u.hid) || C.byHosp.set(u.hid, []).get(u.hid)).push(u);
+    if (u.loc && u.loc !== "hosp") {
+      const key = `${u.lat},${u.lng}`;
+      if (!spots.has(key)) spots.set(key, { lat: u.lat, lng: u.lng, loc: u.loc, kab_id: u.kab_id, units: [] });
+      spots.get(key).units.push(u);
+    }
+  }
+  C.spots = [...spots.values()];
+}
+const qualOk = (f, qi) => f.casn.has("*") || f.casn.has(C.quals[qi].key);
+const qualLabel = qi => lang === "id" ? C.quals[qi].id : C.quals[qi].en;
+// Short text for the filter button: "Profesi dokter", or the specialty code.
+const qualShort = q => ({ dr: "Profesi dokter", drg: "Profesi dokter gigi" })[q.key] || q.code || (lang === "id" ? q.id : q.en);
+const unitCount = (u, f) => u.rows.reduce((s, r) => s + (qualOk(f, r[1]) ? r[3] : 0), 0);
+const hospCount = (h, f) => (C?.byHosp.get(h.id) || []).reduce((s, u) => s + unitCount(u, f), 0);
+const spotCount = (s, f) => s.units.reduce((n, u) => n + unitCount(u, f), 0);
+const kabText = id => { const k = D.kabById.get(id); return k ? `${k.kab}, ${k.prov}` : ""; };
+let kabProv = null; // kab_id -> province as hospitals spell it, so the province filter works for spots
+const spotProv = s => (kabProv ||= new Map(D.hospitals.map(h => [h.kab_id, h.prov]))).get(s.kab_id) ?? D.kabById.get(s.kab_id)?.prov ?? "";
+// Puskesmas have no type, class, beds or need score, so those filters hide them; ownership counts them as government.
+const spotsHidden = f => f.type.size || f.kelas.size || f.band.size || f.spec.length || f.label.size || (f.own.size && !f.own.has("Government"));
+function spotPasses(s, f, provs) {
+  if (provs.size && !provs.has(provKey(spotProv(s)))) return false;
+  if (f.kab.size && !f.kab.has(s.kab_id)) return false;
+  if (f.q && !s.units.some(u => u.name.toLowerCase().includes(f.q) || (u.where || "").toLowerCase().includes(f.q))
+      && !kabText(s.kab_id).toLowerCase().includes(f.q)) return false;
+  return true;
+}
+// Openings list for a drawer or page: the ones matching the filter first, the rest folded away.
+function openingsHTML(units, f) {
+  const all = units.flatMap(u => u.rows.map(r => [u, r])).sort((a, b) => b[1][3] - a[1][3]);
+  const on = f.casn.size > 0;
+  const hit = on ? all.filter(([, r]) => qualOk(f, r[1])) : all, rest = on ? all.filter(([, r]) => !qualOk(f, r[1])) : [];
+  const li = ([, r]) => `<li><b class="num">${r[3]}×</b> <span>${esc(qualLabel(r[1]))}<span class="note">${esc(C.jabs[r[2]])}</span></span></li>`;
+  return `${hit.length ? `<ul class="openings">${hit.map(li).join("")}</ul>` : ""}
+    ${rest.length ? `<details class="openings-more"><summary>${esc(t("casn.other", rest.reduce((s, [, r]) => s + r[3], 0)))}</summary><ul class="openings">${rest.map(li).join("")}</ul></details>` : ""}`;
+}
+const casnFoot = () => `<p class="note">${esc(t("casn.verify"))} <a href="${esc(C.meta.source)}" target="_blank" rel="noopener">${esc(t("casn.official"))}</a> · ${esc(t("casn.scoreNote"))}</p>`;
+function casnHospHTML(h) {
+  const units = C?.byHosp.get(h.id);
+  if (!units) return "";
+  const total = units.reduce((s, u) => s + u.rows.reduce((n, r) => n + r[3], 0), 0);
+  const vias = [...new Set(units.map(u => u.via).filter(Boolean))];
+  return `<section class="casn-box"><h3>${esc(t("casn.here"))} · ${esc(t("casn.n", total))}</h3>${openingsHTML(units, F())}
+    ${vias.length ? `<p class="note">${esc(t("casn.via", vias.join(", ")))}</p>` : ""}${casnFoot()}</section>`;
+}
+
 // ---------- multi-select filters ----------
 // Each filter is a dropdown of checkboxes; nothing ticked means "all".
 const MS = {};
@@ -133,7 +197,7 @@ function msDefine(key, label, allText, options, { search = false } = {}) {
 }
 function msButtonText(m) {
   if (!m.values.size) return m.allText;
-  if (m.values.size === 1) { const v = [...m.values][0]; return (m.options.find(o => String(o[0]) === v) || [, v])[1]; }
+  if (m.values.size === 1) { const v = [...m.values][0], o = m.options.find(x => String(x[0]) === v) || [, v]; return o[2] ?? o[1]; }
   return t("ms.nSel", m.values.size);
 }
 function msHTML(m) {
@@ -141,7 +205,7 @@ function msHTML(m) {
     <button type="button" class="ms-btn${m.values.size ? " active" : ""}" aria-haspopup="true" aria-expanded="false">${esc(msButtonText(m))}</button>
     <div class="ms-pop" hidden>
       ${m.search ? `<input type="search" placeholder="${esc(t("ms.search"))}" aria-label="${esc(m.label)}">` : ""}
-      <div class="ms-actions"><span class="ms-count">${m.values.size ? esc(t("ms.nSel", m.values.size)) : ""}</span><button type="button" class="ghost" data-act="clear">${esc(t("ms.clear"))}</button></div>
+      <div class="ms-actions"><span class="ms-count">${m.values.size ? esc(t("ms.nSel", m.values.size)) : ""}</span><button type="button" class="ghost" data-act="clear">${esc(t("ms.clear"))}</button><button type="button" class="ms-done" data-act="done">${esc(t("close"))}</button></div>
       <div class="ms-list">${m.options.map(([v, text]) => `<label><input type="checkbox" value="${esc(v)}"${m.values.has(String(v)) ? " checked" : ""}> ${esc(text)}</label>`).join("")}</div>
     </div></div>`;
 }
@@ -162,7 +226,8 @@ function msWire(root) {
       // Open toward the left when the dropdown would run off the right edge of the window.
       pop.classList.remove("right");
       if (open && pop.getBoundingClientRect().right > window.innerWidth - 8) pop.classList.add("right");
-      if (open) pop.querySelector("input")?.focus();
+      // Phones open the list as a bottom sheet; focusing its search box would cover it with the keyboard.
+      if (open && matchMedia("(pointer: fine)").matches) pop.querySelector("input")?.focus();
     };
     pop.onclick = e => e.stopPropagation();
     pop.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => {
@@ -170,6 +235,7 @@ function msWire(root) {
       refresh();
       onFilterChange(m.key);
     });
+    pop.querySelector("[data-act=done]").onclick = () => closeAllMs();
     pop.querySelector("[data-act=clear]").onclick = () => {
       m.values.clear();
       pop.querySelectorAll("input[type=checkbox]").forEach(cb => cb.checked = false);
@@ -197,6 +263,8 @@ function defineKab() {
   msDefine("kab", t("f.kab"), t("f.all"), [...kabs].sort((a, b) => a[1].localeCompare(b[1])), { search: true });
 }
 function defineFilters() {
+  if (C) msDefine("casn", t("f.casn"), t("f.casnOff"), [["*", t("casn.any", num(C.meta.openings)), t("casn.anyShort")],
+    ...C.quals.map(q => [q.key, `${lang === "id" ? q.id : q.en} · ${num(q.n)}`, qualShort(q)])], { search: true });
   msDefine("prov", t("f.prov"), t("f.provAll"), [...new Set(D.hospitals.map(h => h.prov))].sort().map(p => [p, p]), { search: true });
   defineKab();
   msDefine("own", t("f.own"), t("f.all"), OWNERS.map(o => [o, ownName(o)]));
@@ -206,13 +274,19 @@ function defineFilters() {
   msDefine("spec", t("f.spec"), t("f.specAll"), D.specialties.map((s, i) => [i, specName(i)]), { search: true });
   msDefine("label", t("f.label"), t("f.all"), [[2, t("levelShort")[2]], [1, t("levelShort")[1]], [0, t("levelShort")[0]]]);
 }
-let searchText = "";
+let searchText = "", filtersOpen = false; // filtersOpen: phones only, where the filter list folds away
 function renderFilters() {
   const form = $("filters");
-  form.innerHTML = `<label class="f" for="f-q">${esc(t("f.search"))}<input id="f-q" type="search" placeholder="${esc(t("f.searchPh"))}" value="${esc(searchText)}"></label>
-    ${["prov", "kab", "own", "type", "kelas", "band", "spec", "label"].map(k => msHTML(MS[k])).join("")}
-    <button type="button" id="f-reset" class="ghost">${esc(t("f.clear"))}</button>`;
+  const folded = Object.values(MS).filter(m => m.key !== "casn" && m.values.size).length;
+  form.innerHTML = `<label class="f f-search" for="f-q">${esc(t("f.search"))}<input id="f-q" type="search" placeholder="${esc(t("f.searchPh"))}" value="${esc(searchText)}"></label>
+    ${MS.casn ? msHTML(MS.casn).replace('class="f ms"', 'class="f ms f-casn"') : ""}
+    <button type="button" id="f-toggle" class="ghost f-toggle" aria-expanded="${filtersOpen}" aria-controls="f-more">${esc(filtersOpen ? t("f.less") : t("f.more"))}${folded ? ` <span class="badge">${folded}</span>` : ""}</button>
+    <div class="f-more" id="f-more">${["prov", "kab", "own", "type", "kelas", "band", "spec", "label"].map(k => msHTML(MS[k])).join("")}
+    <button type="button" id="f-reset" class="ghost">${esc(t("f.clear"))}</button></div>`;
+  form.classList.toggle("open", filtersOpen);
+  form.classList.toggle("no-casn", !MS.casn);
   msWire(form);
+  $("f-toggle").onclick = () => { filtersOpen = !filtersOpen; closeAllMs(); renderFilters(); };
   let timer;
   $("f-q").oninput = e => { searchText = e.target.value; clearTimeout(timer); timer = setTimeout(() => onFilterChange("q"), 200); };
   $("f-reset").onclick = () => { searchText = ""; Object.values(MS).forEach(m => m.values.clear()); defineKab(); renderFilters(); onFilterChange("reset"); };
@@ -223,6 +297,9 @@ function onFilterChange(key) {
     const box = document.querySelector('.ms[data-ms="kab"]');
     if (box) { const tmp = document.createElement("div"); tmp.innerHTML = msHTML(MS.kab); box.replaceWith(tmp.firstElementChild); msWire($("filters")); }
   }
+  // Keep the count on the phone "Filters" button current.
+  const tog = $("f-toggle"), folded = Object.values(MS).filter(m => m.key !== "casn" && m.values.size).length;
+  if (tog) tog.innerHTML = `${esc(filtersOpen ? t("f.less") : t("f.more"))}${folded ? ` <span class="badge">${folded}</span>` : ""}`;
   state.specLimit = PAGE_SIZE;
   state.hospLimit = HOSP_PAGE;
   render();
@@ -232,6 +309,7 @@ const F = () => ({
   prov: MS.prov.values, kab: MS.kab.values, own: MS.own.values, type: MS.type.values, kelas: MS.kelas.values,
   band: new Set([...MS.band.values].map(Number)), label: new Set([...MS.label.values].map(Number)),
   spec: [...MS.spec.values].map(Number).sort((a, b) => a - b),
+  casn: MS.casn ? MS.casn.values : new Set(),
 });
 function hospitalPasses(h, f) {
   if (f.prov.size && !f.prov.has(h.prov)) return false;
@@ -241,6 +319,7 @@ function hospitalPasses(h, f) {
   if (f.kelas.size && !f.kelas.has(classOf(h))) return false;
   if (f.band.size && !f.band.has(bandOf(h.beds))) return false;
   if (f.q && !(h.name.toLowerCase().includes(f.q) || h.kab.toLowerCase().includes(f.q))) return false;
+  if (f.casn.size && !hospCount(h, f)) return false;
   return true;
 }
 // With several specialties chosen, a hospital's level is its most urgent one among them.
@@ -271,8 +350,13 @@ function reasonsHTML(h, r, tag = "div", limit) {
 const inferred = r => (D.specialties[r[0]].floor && r[3] > 0) || r[4] > 0 ? `<div class="note">${esc(t("inferred"))}</div>` : "";
 
 // ---------- map ----------
-let map, markerLayer, layersControl, legendMin = false, colorBy = store.get("colorBy", "need");
+let map, markerLayer, layersControl, canvasRenderer, colorBy = store.get("colorBy", "need");
+let legendMin = narrow.matches; // the legend starts folded on phones, where it would cover the map
+let showSpots = store.get("casnSpots", "1") === "1";
 const LETTER_ZOOM = 10; // from this zoom on, pins grow and show the class letter
+const COUNT_ZOOM = 8; // with the openings filter on, pins show their number of openings from this zoom on
+let fontBody = null;
+const labelMode = () => { const z = map.getZoom(); return (z >= LETTER_ZOOM ? 2 : 0) + (z >= COUNT_ZOOM ? 1 : 0); };
 function markerSize(beds) { let s = SIZE_STEPS[0][1]; for (const [lo, px] of SIZE_STEPS) if (beds >= lo) s = px; return s; }
 function shapeSVG(shape, size, fill, stroke, dashed, strokeW = 1.5) {
   const p = strokeW, w = size, c = w / 2, dash = dashed ? ` stroke-dasharray="3 2"` : "";
@@ -290,27 +374,35 @@ const ShapeMarker = L.CircleMarker.extend({
     const r = this._renderer;
     if (!r._drawing || this._empty()) return;
     const { x, y } = this._point, s = this._radius, ctx = r._ctx;
+    const font = `700 ${Math.max(9, Math.round(s * 1.05))}px ${fontBody ||= css("--font-body")}`;
     ctx.beginPath();
-    if (this.options.shape === "diamond") { ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x + s * 1.15, y); ctx.lineTo(x, y + s * 1.15); ctx.lineTo(x - s * 1.15, y); ctx.closePath(); }
+    if (this.options.shape === "badge") {
+      // Rounded tag, as wide as its number: puskesmas and other units with CPNS openings.
+      ctx.font = font;
+      const w = Math.max(s * 2, this.options.label ? ctx.measureText(this.options.label).width + s * 1.1 : 0);
+      if (ctx.roundRect) ctx.roundRect(x - w / 2, y - s, w, s * 2, s * 0.6); else ctx.rect(x - w / 2, y - s, w, s * 2);
+    }
+    else if (this.options.shape === "diamond") { ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x + s * 1.15, y); ctx.lineTo(x, y + s * 1.15); ctx.lineTo(x - s * 1.15, y); ctx.closePath(); }
     else if (this.options.shape === "triangle") { ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x + s * 1.1, y + s * 0.85); ctx.lineTo(x - s * 1.1, y + s * 0.85); ctx.closePath(); }
     else if (this.options.shape === "square") { ctx.rect(x - s * 0.88, y - s * 0.88, s * 1.76, s * 1.76); }
     else { ctx.arc(x, y, s, 0, Math.PI * 2); }
     r._fillStroke(ctx, this);
     if (this.options.label) {
-      ctx.font = `700 ${Math.max(9, Math.round(s * 1.05))}px ${css("--font-body")}`;
+      ctx.font = font;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = this.options.labelColor || "#fff";
       ctx.fillText(this.options.label, x, y + (this.options.shape === "triangle" ? s * 0.25 : 0.5));
     }
   },
 });
-function styleFor(h, level, selected) {
-  const letters = map.getZoom() >= LETTER_ZOOM;
+// openings > 0 (openings filter on): the pin shows that number instead of the class letter.
+function styleFor(h, level, selected, openings) {
+  const mode = labelMode(), letters = mode >= 2, counts = openings > 0 && mode % 2 === 1;
   return {
-    radius: (markerSize(h.beds) + (selected ? 6 : 0) + (letters ? 8 : 0)) / 2,
+    radius: (markerSize(h.beds) + (selected ? 6 : 0) + (letters || counts ? 8 : 0)) / 2,
     fillColor: css(colorBy === "class" ? CLASS_VAR[classIndex(h)] : LEVEL_VAR[level]), fillOpacity: 1,
-    label: letters ? classShort(h) : null,
+    label: counts ? String(openings) : letters ? classShort(h) : null, labelColor: null,
     color: selected ? css("--ink") : h.approx ? css("--approx") : css("--panel"),
     weight: selected ? 2.5 : h.approx ? 2 : 1.2, dashArray: h.approx ? "3 2" : null,
   };
@@ -337,12 +429,15 @@ function initMap() {
   buildLayersControl();
   map.on("baselayerchange", e => store.set("basemap", Object.keys(tileLayers).find(k => tileLayers[k] === e.layer) || "osm"));
   markerLayer = L.layerGroup().addTo(map);
-  let lastLetters = false;
-  map.on("zoomend", () => { const on = map.getZoom() >= LETTER_ZOOM; if (on !== lastLetters) { lastLetters = on; renderMap(); } });
-  const renderer = L.canvas({ padding: 0.5, tolerance: 4 });
+  let lastMode = labelMode();
+  map.on("zoomend", () => { const m = labelMode(); if (m !== lastMode) { lastMode = m; renderMap(); } });
+  // Fingers need a bigger hit area than a mouse pointer.
+  canvasRenderer = L.canvas({ padding: 0.5, tolerance: matchMedia("(pointer: coarse)").matches ? 10 : 4 });
+  // Showing or folding the filter bar resizes the map.
+  if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe($("map"));
   D.hospitals.forEach(h => {
     if (h.lat == null) return;
-    h.marker = new ShapeMarker([h.lat, h.lng], { renderer, shape: SHAPES[h.own] })
+    h.marker = new ShapeMarker([h.lat, h.lng], { renderer: canvasRenderer, shape: SHAPES[h.own] })
       .bindTooltip(() => `${esc(h.name)} · ${esc(classOf(h) === "Not set" ? t("cls.longNotSet") : t("cls.long", classOf(h)))}`, { direction: "top", offset: [0, -6] })
       .on("click", () => selectHospital(h));
   });
@@ -366,18 +461,61 @@ function renderNotice() {
     <button type="button" class="close" id="noticeClose" aria-label="${esc(t("noticeHide"))}">×</button>`;
   $("noticeClose").onclick = () => { try { sessionStorage.setItem("noticeHidden", "1"); } catch (e) { /* ignore */ } el.hidden = true; };
 }
+function spotMarker(s) {
+  return s.marker ||= new ShapeMarker([s.lat, s.lng], { renderer: canvasRenderer, shape: "badge" })
+    .bindTooltip(() => esc(s.units.length === 1 ? s.units[0].name : t("casn.spotMany", s.units.length, s.loc === "kab" ? kabText(s.kab_id) : s.units[0].where)), { direction: "top", offset: [0, -8] })
+    .on("click", () => selectSpot(s));
+}
+function spotStyle(s, n, selected) {
+  const big = labelMode() % 2 === 1, kab = s.loc === "kab";
+  return {
+    radius: big ? 9 + (selected ? 2 : 0) : 4 + (selected ? 3 : 0), fillColor: css("--ink"), fillOpacity: 1,
+    label: big ? String(n) : null, labelColor: css("--panel"),
+    color: selected ? css("--accent") : kab ? css("--approx") : css("--panel"),
+    weight: selected ? 3 : kab ? 2 : 1, dashArray: kab ? "3 2" : null,
+  };
+}
 function renderMap() {
   renderNotice();
-  const f = F();
+  const f = F(), on = Boolean(C && f.casn.size);
   markerLayer.clearLayers();
+  // Puskesmas and other units with openings go underneath, so hospital pins stay clickable.
+  let spots = [];
+  if (on && showSpots && !spotsHidden(f)) {
+    const provs = new Set([...f.prov].map(provKey));
+    spots = C.spots.filter(s => spotPasses(s, f, provs)).map(s => [s, spotCount(s, f)]).filter(x => x[1] > 0);
+    for (const [s, n] of spots) if (s !== state.spot) markerLayer.addLayer(spotMarker(s).setStyle(spotStyle(s, n, false)));
+  }
   // Canvas draws in insertion order: Low first, High on top, the selected hospital last.
   const list = visibleHospitals(f).filter(h => h.marker)
-    .map(h => [h, levelOf(h, f), h === state.selected])
+    .map(h => [h, levelOf(h, f), h === state.selected, on ? hospCount(h, f) : 0])
     .sort((a, b) => a[2] - b[2] || a[1] - b[1]);
-  for (const [h, level, sel] of list) markerLayer.addLayer(h.marker.setStyle(styleFor(h, level, sel)));
-  renderLegend(f, list.length);
+  for (const [h, level, sel, n] of list) markerLayer.addLayer(h.marker.setStyle(styleFor(h, level, sel, n)));
+  const picked = spots.find(x => x[0] === state.spot);
+  if (picked) markerLayer.addLayer(spotMarker(picked[0]).setStyle(spotStyle(picked[0], picked[1], true)));
+  renderLegend(f, list, spots);
 }
-function renderLegend(f, shown) {
+// Legend swatches for the openings layer
+const pinSVG = text => `<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="${css("--high")}" stroke="${css("--panel")}" stroke-width="1.2"/><text x="9" y="12.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${text}</text></svg>`;
+const badgeSVG = (text, dashed) => `<svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true"><rect x="1.5" y="1.5" width="19" height="15" rx="5.5" fill="${css("--ink")}" stroke="${css(dashed ? "--approx" : "--panel")}" stroke-width="${dashed ? 2 : 1}"${dashed ? ' stroke-dasharray="3 2"' : ""}/><text x="11" y="12.8" text-anchor="middle" font-size="10" font-weight="700" fill="${css("--panel")}">${text}</text></svg>`;
+function casnLegendHTML(f, hospitals, spots) {
+  const keys = [...f.casn];
+  const what = keys.includes("*") ? t("casn.whatAny") : keys.length === 1 ? qualLabel(C.quals.findIndex(q => q.key === keys[0])) : t("casn.whatMany", keys.length);
+  const openings = hospitals.reduce((s, x) => s + x[3], 0) + spots.reduce((s, x) => s + x[1], 0);
+  const unplaced = C.units.filter(u => !u.loc).reduce((s, u) => s + unitCount(u, f), 0);
+  return `<div class="legend-casn"><h4>${esc(t("casn.title", what))}</h4>
+    <div class="row"><span>${pinSVG(2)}${esc(t("casn.hosp"))}</span></div>
+    <div class="row"><span>${badgeSVG(3)}${esc(t("casn.unit"))}</span></div>
+    <div class="row"><span>${badgeSVG(5, true)}${esc(t("casn.unitKab"))}</span></div>
+    ${labelMode() % 2 ? "" : `<div class="note">${esc(t("casn.zoomHint"))}</div>`}
+    <label class="check"><input type="checkbox" id="casnSpots"${showSpots ? " checked" : ""}> ${esc(t("casn.showUnits"))}</label>
+    ${showSpots && spotsHidden(f) ? `<div class="note">${esc(t("casn.hiddenUnits"))}</div>` : ""}
+    <div class="note">${esc(t("casn.shown", num(openings), num(hospitals.length + spots.length)))}
+      ${unplaced ? `${esc(t("casn.unplaced", num(unplaced)))} <a href="#quality">${esc(t("casn.unplacedLink"))}</a>.` : ""}</div>
+    <div class="note">${esc(t("casn.source", C.meta.downloaded))} <a href="${esc(C.meta.source)}" target="_blank" rel="noopener">${esc(t("casn.official"))}</a></div></div>`;
+}
+function renderLegend(f, hospitals, spots) {
+  const shown = hospitals.length, on = Boolean(C && f.casn.size);
   const el = $("legend");
   el.className = "legend" + (legendMin ? " min" : "");
   const what = f.spec.length === 1 ? t("what.one", specLabel(f.spec[0])) : f.spec.length > 1 ? t("what.many", f.spec.length) : t("what.any");
@@ -385,19 +523,21 @@ function renderLegend(f, shown) {
   const sw = (lvl, label) => `<span>${shapeSVG("circle", 12, css(LEVEL_VAR[lvl]), css("--panel"))}${esc(label)}</span>`;
   const shp = own => `<span>${shapeSVG(SHAPES[own], 13, css("--muted"), css("--panel"))}${esc(ownName(own))}</span>`;
   el.innerHTML = `
-    <button type="button" class="ghost legend-toggle" id="legendToggle">${esc(legendMin ? t("legend.show") : t("legend.hide"))}</button>
+    <button type="button" class="ghost legend-toggle" id="legendToggle" aria-expanded="${!legendMin}">${esc(legendMin ? t("legend.show") : t("legend.hide"))}</button>
+    ${on ? casnLegendHTML(f, hospitals, spots) : ""}
     <div class="seg" role="group">
       <button type="button" class="${colorBy === "need" ? "" : "ghost"}" data-color="need">${esc(t("legend.colorNeed"))}</button>
       <button type="button" class="${colorBy === "class" ? "" : "ghost"}" data-color="class">${esc(t("legend.colorClass"))}</button></div>
     ${colorBy === "class"
       ? `<div><h4>${esc(t("legend.classTitle"))}</h4><div class="row">${CLASSES.map((c, i) => `<span>${shapeSVG("circle", 12, css(CLASS_VAR[i]), css("--panel"))}${esc(c === "Not set" ? t("cls.notSet") : t("cls.long", c))}</span>`).join("")}</div></div>`
       : `<div><h4>${esc(t("legend.needTitle", what))}</h4><div class="row">${sw(2, need[2])}${sw(1, need[1])}${sw(0, t("legend.lowOrNone"))}</div></div>`}
-    <div class="note">${esc(t("legend.letters"))}</div>
+    ${on ? "" : `<div class="note">${esc(t("legend.letters"))}</div>`}
     <div><h4>${esc(t("legend.shape"))}</h4><div class="row">${OWNERS.map(shp).join("")}</div></div>
     <div><h4>${esc(t("legend.size"))}</h4><div class="row">${SIZE_STEPS.map(([, px], i) => `<span>${shapeSVG("circle", px, "transparent", css("--muted"))}${esc(t("sizes")[i])}</span>`).join("")}</div></div>
     <div class="row"><span>${shapeSVG("circle", 13, css("--low"), css("--approx"), true, 2)}${esc(t("legend.approx"))}</span></div>
-    <div class="note">${esc(t("legend.shown", num(shown)))}</div>`;
-  $("legendToggle").onclick = () => { legendMin = !legendMin; renderLegend(f, shown); };
+    ${on ? "" : `<div class="note">${esc(t("legend.shown", num(shown)))}</div>`}`;
+  $("legendToggle").onclick = () => { legendMin = !legendMin; renderLegend(f, hospitals, spots); };
+  if ($("casnSpots")) $("casnSpots").onchange = e => { showSpots = e.target.checked; store.set("casnSpots", showSpots ? "1" : "0"); renderMap(); };
   el.querySelectorAll("[data-color]").forEach(b => b.onclick = () => { colorBy = b.dataset.color; store.set("colorBy", colorBy); renderMap(); });
 }
 
@@ -430,22 +570,75 @@ function openDrawer(h) {
   dr.innerHTML = `<button type="button" class="close" id="drawerClose" aria-label="${esc(t("close"))}">×</button>
     <h2>${esc(h.name)}</h2>${chipsHTML(h)}
     <div class="meta-text">${esc(h.address)}<br>${esc(h.kab)}, ${esc(h.prov)}<br>${kmkLine(h)}</div>
+    ${casnHospHTML(h)}
     <p class="note">${esc(t("drawer.explain"))} ${esc(t("area.current", areaName()))}</p>
     <div><b>${esc(t("drawer.highs", highs, mods))}</b></div>
     <div class="needs">${needsHTML(h)}</div>
     <p class="note">${esc(t("drawer.disclaimer"))} <a href="#about">${esc(t("dataLimits"))}</a></p>
     <div class="toolbar"><button type="button" id="drawerFull">${esc(t("drawer.full"))}</button>
       <a href="https://sirs.kemkes.go.id/fo/home/profile_rs/${h.id}" target="_blank" rel="noopener">${esc(t("drawer.sirs"))}</a></div>`;
-  dr.hidden = false;
-  $("drawerClose").onclick = () => { dr.hidden = true; state.selected = null; renderMap(); };
+  showDrawer();
   $("drawerFull").onclick = () => { location.hash = "#hospital"; };
+}
+// On phones the drawer is a bottom sheet: the map stays visible above it.
+function showDrawer() {
+  const dr = $("drawer");
+  dr.hidden = false;
+  dr.scrollTop = 0;
+  $("view-map").classList.add("drawer-open");
+  $("drawerClose").onclick = closeDrawer;
+}
+function closeDrawer() {
+  $("drawer").hidden = true;
+  $("view-map").classList.remove("drawer-open");
+  state.selected = state.spot = null;
+  renderMap();
+}
+// Pan a tapped point into the strip above the bottom sheet if the sheet would cover it.
+function revealAboveSheet(lat, lng) {
+  if (!narrow.matches) return;
+  const p = map.latLngToContainerPoint([lat, lng]), h = map.getSize().y;
+  if (p.y > h * 0.38) map.panBy([0, p.y - h * 0.25], { animate: true });
+}
+function openSpotDrawer(sp) {
+  const f = F(), dr = $("drawer");
+  const where = sp.loc === "kab" ? kabText(sp.kab_id) : sp.units[0].where;
+  const units = [...sp.units].sort((a, b) => unitCount(b, f) - unitCount(a, f) || a.name.localeCompare(b.name));
+  const title = units.length === 1 ? units[0].name : t("casn.spotMany", units.length, where);
+  dr.innerHTML = `<button type="button" class="close" id="drawerClose" aria-label="${esc(t("close"))}">×</button>
+    <h2>${esc(title)}</h2>
+    <div class="meta-text">${esc(kabText(sp.kab_id))}<br>${esc(t("casn.loc")[sp.loc](where))}</div>
+    ${units.map(u => {
+      const n = u.rows.reduce((s, r) => s + r[3], 0);
+      return `<section class="casn-box"><h3>${units.length > 1 ? `${esc(u.name)} · ` : `${esc(t("casn.here"))} · `}${esc(t("casn.n", n))}</h3>
+        ${u.via ? `<p class="note">${esc(t("casn.via", u.via))}</p>` : ""}
+        ${openingsHTML([u], f)}
+        ${u.hid && D.byId.get(u.hid) ? `<button type="button" class="ghost" data-hid="${esc(u.hid)}">${esc(t("drawer.full"))}</button>`
+          : u.kind === "rs" ? `<p class="note">${esc(t("casn.notInSirs"))}</p>` : ""}</section>`;
+    }).join("")}
+    ${casnFoot()}`;
+  showDrawer();
+  dr.querySelectorAll("[data-hid]").forEach(b => b.onclick = () => { state.selected = D.byId.get(b.dataset.hid); state.spot = null; location.hash = "#hospital"; });
+}
+function selectSpot(sp) {
+  state.selected = null;
+  state.spot = sp;
+  openSpotDrawer(sp);
+  renderMap();
+  revealAboveSheet(sp.lat, sp.lng);
 }
 function selectHospital(h, fly) {
   state.selected = h;
+  state.spot = null;
   if (state.view === "map") {
-    if (fly && h.lat != null) map.flyTo([h.lat, h.lng], Math.max(map.getZoom(), 12), { duration: 0.6 });
+    if (fly && h.lat != null) {
+      // On phones aim above the middle, so the bottom sheet doesn't cover the pin.
+      const z = Math.max(map.getZoom(), 12), dy = narrow.matches ? map.getSize().y * 0.25 : 0;
+      map.flyTo(map.unproject(map.project([h.lat, h.lng], z).add([0, dy]), z), z, { duration: 0.6 });
+    }
     openDrawer(h);
     renderMap();
+    if (!fly && h.lat != null) revealAboveSheet(h.lat, h.lng);
   } else {
     location.hash = "#hospital";
     render();
@@ -505,7 +698,7 @@ function renderSpecialty() {
   const f = F(), el = $("view-specialty");
   if (!f.spec.length) {
     el.innerHTML = `<h1>${esc(t("sp.title"))}</h1><p class="lede">${esc(t("sp.pick"))}</p>
-      <div class="bars">${D.specialties.map((s, i) => `<div class="bar-row" data-spec="${i}"><span>${esc(specName(i))}</span><span></span><span></span></div>`).join("")}</div>`;
+      <div class="bars pick">${D.specialties.map((s, i) => `<div class="bar-row" data-spec="${i}"><span>${esc(specName(i))}</span></div>`).join("")}</div>`;
     el.querySelectorAll(".bar-row").forEach(r => r.onclick = () => { setFilter("spec", [r.dataset.spec]); render(); });
     return;
   }
@@ -586,6 +779,7 @@ function renderHospital() {
     <p class="lede" style="margin-top:8px">${esc(h.address)} · ${esc(h.kab)}, ${esc(h.prov)}<br>${kmkLine(h)}<br>
     ${esc(t("hd.compare", h.peers, h.type, h.band))} ${esc(subNote)}
     <a href="https://sirs.kemkes.go.id/fo/home/profile_rs/${h.id}" target="_blank" rel="noopener">${esc(t("drawer.sirs"))}</a></p>
+    ${casnHospHTML(h)}
     <div class="table-wrap"><table><thead><tr><th>${esc(t("th.specialty"))}</th><th class="r">${esc(t("th.has"))}</th><th class="r" title="${esc(t("th.kemenkesTitle"))}">${esc(t("th.kemenkes"))}</th><th class="r">${esc(t("th.similar"))}</th>
       ${th("hd.thBasic", "hd.thBasicT")}${th("hd.thPlan", "hd.thPlanT")}${th("hd.thSimilar", "hd.thSimilarT")}<th class="r" title="${esc(t("hd.thAreaT") + " " + t("area.current", areaName()))}">${t("hd.thArea")}</th>${th("hd.thScore")}<th>${esc(t("th.need"))}</th><th>${esc(t("hd.thWhy"))}</th></tr></thead>
     <tbody>${rows.map(r => `<tr><td>${esc(specName(r[0]))}</td><td class="r num">${fmt(r[1])}</td>${dreamsCell(h, r)}<td class="r num">${fmt(r[2])}</td>
@@ -653,6 +847,7 @@ function renderQuality() {
     <div id="reviewList">${q.review.length ? q.review.map((m, i) => reviewItem(m, i, govByProv.get(provKey(m.provinsi)) || [])).join("") : `<p class="empty">${esc(t("q.nothing"))}</p>`}</div>
     ${q.no_match.length ? `<h2>${esc(t("q.noMatchTitle"))}</h2><ul class="prose">${q.no_match.map(m => `<li>${esc(m.nama_rs)} (${esc(m.kab_kota)}, ${esc(m.provinsi)})</li>`).join("")}</ul>` : ""}
     ${spotCheckHTML()}
+    ${casnQualityHTML()}
     <h2>${esc(t("dr.title"))}</h2>
     <p class="lede">${esc(t("dr.lede"))}</p>
     <div class="kpis">
@@ -678,6 +873,22 @@ function renderQuality() {
   el.querySelectorAll("tr[data-id]").forEach(tr => tr.onclick = () => selectHospital(D.byId.get(tr.dataset.id)));
   el.querySelectorAll("form.review").forEach(form => form.addEventListener("submit", saveReview));
   el.querySelectorAll("tr.spot button").forEach(b => b.addEventListener("click", saveSpot));
+}
+function casnQualityHTML() {
+  if (!C) return "";
+  const st = k => C.stats[k] || 0;
+  return `<h2>${esc(t("q.casnTitle"))}</h2>
+    <p class="lede">${esc(t("q.casnLede", num(C.meta.openings), C.meta.downloaded))}</p>
+    <div class="kpis">
+      <div class="kpi"><b>${num(st("rs:hosp"))}</b><span>${esc(t("q.casnHosp"))}</span></div>
+      <div class="kpi"><b>${num(st("pkm:kec") + st("pkm:desa"))}</b><span>${esc(t("q.casnPkm"))}</span></div>
+      <div class="kpi"><b>${num(st("pkm:kab") + st("rs:kab"))}</b><span>${esc(t("q.casnKab"))}</span></div>
+      <div class="kpi ${st("rs:none") + st("pkm:none") ? "mod" : ""}"><b>${num(st("rs:none") + st("pkm:none"))}</b><span>${esc(t("q.casnNone"))}</span></div>
+    </div>
+    ${C.review.length ? `<h2>${esc(t("q.casnReview", C.review.length))}</h2><p class="lede">${esc(t("q.casnReviewLede"))}</p>
+      <div class="table-wrap"><table><thead><tr><th>${esc(t("q.thUnit"))}</th><th>${esc(t("q.thPlaced"))}</th><th class="r">${esc(t("q.thOpenings"))}</th><th>${esc(t("dr.thClosest"))}</th></tr></thead><tbody>
+      ${C.review.map(r => `<tr><td>${esc(r.name)}${r.via ? `<div class="note">${esc(t("casn.via", r.via))}</div>` : ""}</td><td>${esc(r.kab || "–")}</td><td class="r num">${r.n}</td>
+        <td class="note">${r.candidates.slice(0, 2).map(c => `${esc(c.name)}, ${esc(c.kab)} (${Math.round(c.score * 100)}%)`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
 }
 function spotCheckHTML() {
   const rows = D.quality.spot_check || [];
@@ -854,12 +1065,20 @@ function render() {
   const view = (location.hash || "#map").slice(1);
   state.view = VIEWS.includes(view) ? view : "map";
   document.querySelectorAll(".rail a").forEach(a => a.classList.toggle("on", a.dataset.view === state.view));
+  // Phones scroll the view tabs sideways: keep the current one in sight.
+  if (narrow.matches) document.querySelector(".rail a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   document.querySelectorAll(".view").forEach(v => v.hidden = v.id !== `view-${state.view}`);
   $("filters").hidden = state.view === "about" || state.view === "settings";
   const badge = $("reviewBadge");
   if (badge) { badge.hidden = !D.quality.review.length; badge.textContent = D.quality.review.length; }
   ({
-    map: () => { map.invalidateSize(); renderMap(); if (state.selected) openDrawer(state.selected); else $("drawer").hidden = true; },
+    map: () => {
+      map.invalidateSize();
+      renderMap();
+      if (state.selected) openDrawer(state.selected);
+      else if (state.spot) openSpotDrawer(state.spot);
+      else { $("drawer").hidden = true; $("view-map").classList.remove("drawer-open"); }
+    },
     overview: renderOverview, specialty: renderSpecialty, hospital: renderHospital, region: renderRegion,
     quality: renderQuality, about: renderAbout, settings: renderSettings,
   })[state.view]();
@@ -892,6 +1111,7 @@ async function start() {
     return;
   }
   try { state.canSave = (await fetch("api/ping", { cache: "no-store" })).ok; } catch (e) { state.canSave = false; }
+  await loadCasn();
   defineFilters();
   renderFilters();
   initMap();

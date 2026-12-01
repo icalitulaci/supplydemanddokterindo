@@ -155,7 +155,7 @@ const STRINGS = {
     "q.missingTitle": "Inputs that are not available",
     "q.missing": (pop, popNote) => [
       "Operating start date: SIRS doesn't publish it, so the new-hospital boost (+10) is not applied to any hospital.",
-      "Official vacancies (SSCASN/PPPK, PGDS): no data loaded, so the vacancy override is off.",
+      "Official vacancies: Kemenkes CPNS 2026 openings are on the map (filter \"CPNS 2026 openings\") but do not change the score, so the vacancy override is off. PPPK and PGDS placements are not loaded.",
       "Full-time vs part-time: SIRS gives one count per specialty, so raw counts are used. A doctor working at three hospitals is counted at each.",
       `Population: ${pop}. BPS blocks automated downloads; replace data/population_kabkota.csv with BPS figures to use them. ${popNote}`],
     "q.popMissing": list => `No population for: ${list}.`, "q.popOk": "Every kab/kota with a hospital has a population figure.",
@@ -180,6 +180,42 @@ const STRINGS = {
       global: "Compares with published ratios: at least 5 anesthesiologists per 100,000 people (WFSA) and 20 surgeons, anesthesiologists and OB-GYNs together per 100,000 (Lancet Commission on Global Surgery). Specialties without a published ratio are skipped, not guessed.",
       catchment: "Counts doctors at every hospital within 50 km, shared among everyone those hospitals serve (the two-step floating catchment method from health-access research), and compares with the national average. An area next to a well-staffed city isn't flagged, and rare specialties are judged fairly. The closest to real access." },
     "area.current": name => `Area check: ${name}.`, "area.change": "Change in Settings",
+
+    // CPNS 2026 openings (casn.json) and the mobile filter bar
+    "f.casn": "CPNS 2026 openings", "f.casnOff": "Off", "f.more": "Filters", "f.less": "Hide filters",
+    "casn.any": n => `Any opening (every qualification) · ${n}`,
+    "casn.whatAny": "every qualification", "casn.anyShort": "Any opening", "casn.whatMany": n => `${n} qualifications`,
+    "casn.title": what => `CPNS 2026 openings: ${what}`,
+    "casn.hosp": "Hospital: the number is its openings",
+    "casn.unit": "Puskesmas or other unit, placed by its kecamatan or desa name",
+    "casn.unitKab": "Placed at the middle of its kab/kota (rough location)",
+    "casn.showUnits": "Show puskesmas and other units", "casn.zoomHint": "Zoom in to see the numbers.",
+    "casn.shown": (n, places) => `${n} openings at ${places} places shown. Tap one for the details.`,
+    "casn.hiddenUnits": "Puskesmas are hidden while a hospital-only filter (type, class, beds, specialty or need level) is on.",
+    "casn.unplaced": n => `${n} openings could not be put on the map:`,
+    "casn.unplacedLink": "see Data quality",
+    "casn.source": date => `Source: Kemenkes CPNS 2026 needs list (SSCASN), downloaded ${date}.`,
+    "casn.official": "Official list",
+    "casn.here": "CPNS 2026 openings here", "casn.none": "No CPNS 2026 opening listed here.",
+    "casn.other": n => `Other openings here (${n})`,
+    "casn.n": n => `${n} ${n === 1 ? "opening" : "openings"}`,
+    "casn.via": name => `Listed under ${name}`,
+    "casn.loc": {
+      kec: where => `Rough location: the middle of ${where}, matched by the puskesmas name.`,
+      desa: where => `Rough location: desa ${where}, matched by the puskesmas name.`,
+      kab: kab => `Rough location: the middle of ${kab}. The exact place is not known.`,
+    },
+    "casn.spotMany": (n, where) => `${n} places in ${where}`,
+    "casn.notInSirs": "Not in the SIRS hospital data, so no need scores.",
+    "casn.scoreNote": "Openings are shown for reference and do not change the need score.",
+    "casn.verify": "Check the official announcement for requirements and deadlines before applying.",
+    "q.casnTitle": "CPNS 2026 openings on the map",
+    "q.casnLede": (n, date) => `${n} openings from the Kemenkes CPNS 2026 needs list (downloaded ${date}). Hospitals are matched to SIRS by name; puskesmas are placed by the kecamatan or desa in their name.`,
+    "q.casnHosp": "Openings at hospitals matched to SIRS", "q.casnPkm": "Puskesmas openings placed by kecamatan or desa",
+    "q.casnKab": "Openings placed at a kab/kota middle", "q.casnNone": "Openings not on the map",
+    "q.casnReview": n => `Units not matched to a SIRS hospital (${n})`,
+    "q.casnReviewLede": "Placed at their kab/kota when the name says where they are. Add a line to data/casn_matches_confirmed.csv to fix one.",
+    "q.thUnit": "CASN unit", "q.thPlaced": "Placed in", "q.thOpenings": "Openings",
   },
 
   id: {
@@ -334,7 +370,7 @@ const STRINGS = {
     "q.missingTitle": "Data yang belum tersedia",
     "q.missing": (pop, popNote) => [
       "Tanggal mulai beroperasi: SIRS tidak menerbitkannya, jadi tambahan poin rumah sakit baru (+10) tidak diterapkan.",
-      "Lowongan resmi (SSCASN/PPPK, PGDS): belum ada data, jadi aturan lowongan tidak aktif.",
+      "Lowongan resmi: formasi CPNS 2026 Kemenkes ada di peta (filter \"Formasi CPNS 2026\") tetapi tidak mengubah skor, jadi aturan lowongan tidak aktif. Penempatan PPPK dan PGDS belum dimuat.",
       "Penuh waktu vs paruh waktu: SIRS hanya memberi satu hitungan per spesialis, jadi hitungan mentah yang dipakai. Dokter yang bekerja di tiga RS dihitung di ketiganya.",
       `Penduduk: ${pop}. BPS memblokir unduhan otomatis; ganti data/population_kabkota.csv dengan angka BPS untuk memakainya. ${popNote}`],
     "q.popMissing": list => `Tidak ada data penduduk untuk: ${list}.`, "q.popOk": "Setiap kab/kota yang punya rumah sakit memiliki data penduduk.",
@@ -359,6 +395,42 @@ const STRINGS = {
       global: "Membandingkan dengan rasio yang diterbitkan: minimal 5 dokter anestesi per 100.000 penduduk (WFSA) dan 20 dokter bedah, anestesi, dan kandungan per 100.000 jika digabung (Lancet Commission on Global Surgery). Spesialis tanpa rasio terbitan dilewati, tidak ditebak.",
       catchment: "Menghitung dokter di semua RS dalam radius 50 km, dibagi untuk semua penduduk yang dilayani RS tersebut (metode two-step floating catchment dari riset akses kesehatan), lalu dibandingkan dengan rata-rata nasional. Daerah di sebelah kota yang banyak dokternya tidak ditandai, dan spesialis langka dinilai dengan adil. Paling mendekati akses sebenarnya." },
     "area.current": name => `Pengecekan wilayah: ${name}.`, "area.change": "Ubah di Pengaturan",
+
+    // Formasi CPNS 2026 (casn.json) dan bilah filter di HP
+    "f.casn": "Formasi CPNS 2026", "f.casnOff": "Nonaktif", "f.more": "Filter", "f.less": "Tutup filter",
+    "casn.any": n => `Semua formasi (semua kualifikasi) · ${n}`,
+    "casn.whatAny": "semua kualifikasi", "casn.anyShort": "Semua formasi", "casn.whatMany": n => `${n} kualifikasi`,
+    "casn.title": what => `Formasi CPNS 2026: ${what}`,
+    "casn.hosp": "Rumah sakit: angkanya jumlah formasi",
+    "casn.unit": "Puskesmas atau unit lain, ditempatkan menurut nama kecamatan atau desanya",
+    "casn.unitKab": "Di tengah kab/kota (lokasi kira-kira)",
+    "casn.showUnits": "Tampilkan puskesmas dan unit lain", "casn.zoomHint": "Perbesar peta untuk melihat angkanya.",
+    "casn.shown": (n, places) => `${n} formasi di ${places} lokasi ditampilkan. Ketuk salah satu untuk detailnya.`,
+    "casn.hiddenUnits": "Puskesmas disembunyikan selama filter khusus rumah sakit (jenis, kelas, TT, spesialis, atau tingkat kebutuhan) aktif.",
+    "casn.unplaced": n => `${n} formasi tidak bisa ditaruh di peta:`,
+    "casn.unplacedLink": "lihat Kualitas data",
+    "casn.source": date => `Sumber: daftar kebutuhan CPNS 2026 Kemenkes (SSCASN), diunduh ${date}.`,
+    "casn.official": "Daftar resmi",
+    "casn.here": "Formasi CPNS 2026 di sini", "casn.none": "Tidak ada formasi CPNS 2026 di sini.",
+    "casn.other": n => `Formasi lain di sini (${n})`,
+    "casn.n": n => `${n} formasi`,
+    "casn.via": name => `Tercatat di bawah ${name}`,
+    "casn.loc": {
+      kec: where => `Lokasi kira-kira: tengah ${where}, dicocokkan dari nama puskesmas.`,
+      desa: where => `Lokasi kira-kira: desa ${where}, dicocokkan dari nama puskesmas.`,
+      kab: kab => `Lokasi kira-kira: tengah ${kab}. Lokasi persisnya tidak diketahui.`,
+    },
+    "casn.spotMany": (n, where) => `${n} lokasi di ${where}`,
+    "casn.notInSirs": "Tidak ada di data rumah sakit SIRS, jadi tidak punya skor kebutuhan.",
+    "casn.scoreNote": "Formasi ditampilkan sebagai informasi dan tidak mengubah skor kebutuhan.",
+    "casn.verify": "Cek pengumuman resmi untuk syarat dan batas waktu sebelum mendaftar.",
+    "q.casnTitle": "Formasi CPNS 2026 di peta",
+    "q.casnLede": (n, date) => `${n} formasi dari daftar kebutuhan CPNS 2026 Kemenkes (diunduh ${date}). Rumah sakit dicocokkan ke SIRS menurut nama; puskesmas ditempatkan menurut kecamatan atau desa di namanya.`,
+    "q.casnHosp": "Formasi di RS yang cocok dengan SIRS", "q.casnPkm": "Formasi puskesmas yang ditempatkan menurut kecamatan atau desa",
+    "q.casnKab": "Formasi yang ditempatkan di tengah kab/kota", "q.casnNone": "Formasi yang tidak ada di peta",
+    "q.casnReview": n => `Unit yang tidak cocok dengan RS di SIRS (${n})`,
+    "q.casnReviewLede": "Ditempatkan di kab/kotanya jika namanya menyebut lokasi. Tambahkan baris di data/casn_matches_confirmed.csv untuk memperbaikinya.",
+    "q.thUnit": "Unit di CASN", "q.thPlaced": "Ditempatkan di", "q.thOpenings": "Formasi",
   },
 };
 
@@ -399,14 +471,14 @@ const ABOUT = {
       <li><b>Private hospitals can't be cross-checked.</b> ${acc.priv.toLocaleString()} of ${D.hospitals.length.toLocaleString()} hospitals are private, and only SIRS covers them.</li>
       <li><b>"Has 1" may mean a visiting doctor.</b> SIRS counts a doctor at every hospital where they work. In Java there are about 2.6 hospital posts per orthopedic surgeon.</li>
       <li><b>Some records are wrong or old.</b> For example, RSUD Galesong (Takalar) stopped services in May 2025 but is still listed as staffed. ${D.quality.approx_location} hospitals have no usable map location and ${D.quality.missing_beds.length} have no bed count.</li>
-      <li><b>"Need" is not a job opening.</b> The score knows nothing about patient numbers, budgets or whether the hospital is hiring.</li>
+      <li><b>"Need" is not a job opening.</b> The score knows nothing about patient numbers, budgets or whether the hospital is hiring. For actual openings, use the "CPNS 2026 openings" filter on the map (Kemenkes CPNS only).</li>
     </ul>
     <div class="table-wrap"><table><thead><tr><th>What you want to know</th><th>How much to trust it</th></tr></thead><tbody>
       <tr><td>Which specialties are scarce, nationally or by province</td><td>Good</td></tr>
       <tr><td>Which areas lack a specialty</td><td>Fairly good</td></tr>
       <tr><td>Whether a public hospital is missing a basic specialist</td><td>Check it: about 1 in 5 flags is contradicted</td></tr>
       <tr><td>Whether a private hospital needs someone</td><td>Low: one self-reported source</td></tr>
-      <tr><td>Whether a hospital is actually hiring</td><td>Not covered by this data</td></tr>
+      <tr><td>Whether a hospital is actually hiring</td><td>Only Kemenkes CPNS 2026 openings, via the map filter</td></tr>
     </tbody></table></div>
     <p>The spot check under Data quality measures the real error rate as hospitals are called.</p>
     <h2>What the law does and doesn't say</h2>
@@ -468,14 +540,14 @@ const ABOUT = {
       <li><b>RS swasta tidak bisa dicek silang.</b> ${acc.priv.toLocaleString("id-ID")} dari ${D.hospitals.length.toLocaleString("id-ID")} rumah sakit adalah swasta, dan hanya SIRS yang mencakupnya.</li>
       <li><b>"Punya 1" bisa berarti dokter tamu.</b> SIRS menghitung dokter di setiap rumah sakit tempat ia bekerja. Di Jawa ada sekitar 2,6 posisi RS per dokter spesialis ortopedi.</li>
       <li><b>Sebagian data salah atau usang.</b> Contohnya, RSUD Galesong (Takalar) berhenti melayani sejak Mei 2025 tetapi masih tercatat punya staf. ${D.quality.approx_location} rumah sakit tidak punya lokasi peta yang bisa dipakai dan ${D.quality.missing_beds.length} tidak punya jumlah tempat tidur.</li>
-      <li><b>"Kebutuhan" bukan lowongan kerja.</b> Skor ini tidak tahu jumlah pasien, anggaran, atau apakah rumah sakit sedang merekrut.</li>
+      <li><b>"Kebutuhan" bukan lowongan kerja.</b> Skor ini tidak tahu jumlah pasien, anggaran, atau apakah rumah sakit sedang merekrut. Untuk lowongan nyata, pakai filter "Formasi CPNS 2026" di peta (hanya CPNS Kemenkes).</li>
     </ul>
     <div class="table-wrap"><table><thead><tr><th>Yang ingin Anda ketahui</th><th>Seberapa bisa dipercaya</th></tr></thead><tbody>
       <tr><td>Spesialis mana yang langka, secara nasional atau per provinsi</td><td>Baik</td></tr>
       <tr><td>Daerah mana yang kekurangan suatu spesialis</td><td>Cukup baik</td></tr>
       <tr><td>Apakah RS pemerintah tidak punya spesialis dasar</td><td>Cek dulu: sekitar 1 dari 5 tanda dibantah</td></tr>
       <tr><td>Apakah RS swasta butuh dokter</td><td>Rendah: hanya satu sumber yang dilaporkan sendiri</td></tr>
-      <tr><td>Apakah rumah sakit benar-benar sedang merekrut</td><td>Tidak tercakup data ini</td></tr>
+      <tr><td>Apakah rumah sakit benar-benar sedang merekrut</td><td>Hanya formasi CPNS 2026 Kemenkes, lewat filter di peta</td></tr>
     </tbody></table></div>
     <p>Cek sampel di Kualitas data mengukur tingkat kesalahan sebenarnya seiring rumah sakit ditelepon.</p>
     <h2>Apa yang diatur dan tidak diatur hukum</h2>
