@@ -182,6 +182,8 @@ tr.spot input[type="text"] { display: block; width: 220px; margin-bottom: 4px; }
 .ms-pop.right { left: auto; right: 0; }
 .ms-list label { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 4px; font-size: 13px; color: var(--ink); cursor: pointer; }
 .ms-list label:hover { background: var(--accent-soft); }
+.ms-list label.ms-group { font-weight: 700; }
+.ms-list label.ms-group:not(:first-child) { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 10px; border-radius: 0; }
 
 /* Settings */
 .settings { display: grid; gap: 18px; max-width: 560px; }

@@ -34,6 +34,36 @@ class Qualifications(unittest.TestCase):
         self.assertTrue(cm.qualification("SPESIALIS BEDAH MULUT DAN MAKSILOFASIAL")[0].startswith("drgsp:"))
 
 
+class TenagaKesehatan(unittest.TestCase):
+    def test_positions_are_keyed_by_jabatan_with_english(self):
+        key, label_id, label_en = cm.nakes_position("PERAWAT TERAMPIL")
+        self.assertEqual((key, label_id), ("nakes:perawatterampil", "Perawat Terampil"))
+        self.assertIn("nurse", label_en)
+        self.assertNotEqual(cm.nakes_position("PERAWAT AHLI PERTAMA")[0], key)  # the level matters
+
+    def test_education_levels(self):
+        self.assertEqual(cm.education("D-III KEPERAWATAN"), ["D-III"])
+        self.assertEqual(cm.education("PROFESI NERS | NERS SPESIALIS KEPERAWATAN ANAK"), ["Profesi Ners"])
+        self.assertEqual(cm.education("D-IV GIZI | S-1 GIZI | D-IV GIZI KLINIK"), ["D-IV", "S-1"])
+
+
+class WorkUnitPaths(unittest.TestCase):
+    def test_puskesmas(self):
+        self.assertEqual(cm.split_satker("DITJEN PRIMER | SEKRETARIAT DITJEN PRIMER | PUSKESMAS OKA KAB. FLORES TIMUR"),
+                         ("PUSKESMAS OKA KAB. FLORES TIMUR", None, None))
+
+    def test_regional_hospital_filed_under_a_kemenkes_hospital(self):
+        self.assertEqual(cm.split_satker("DITJEN LANJUTAN | RUMAH SAKIT JIWA DR. SOEHARTO HEERDJAN JAKARTA | RS UMUM DAERAH DAYAKU RAJA"),
+                         ("RS UMUM DAERAH DAYAKU RAJA", "RUMAH SAKIT JIWA DR. SOEHARTO HEERDJAN JAKARTA", None))
+
+    def test_offices_inside_a_hospital_are_its_department(self):
+        self.assertEqual(cm.split_satker("DITJEN LANJUTAN | RUMAH SAKIT MATA MAKASSAR | DIREKTORAT MEDIK DAN KEPERAWATAN | DEPARTEMEN MEDIK-RS MATA MAKASSAR"),
+                         ("RUMAH SAKIT MATA MAKASSAR", None, "Departemen Medik"))
+        place, via, dept = cm.split_satker("DITJEN LANJUTAN | SEKRETARIAT DITJEN LANJUTAN | RUMAH SAKIT UMUM PUSAT PEKANBARU | "
+                                           "DIREKTORAT PERENCANAAN | INSTALASI RAWAT INAP - RUMAH SAKIT UMUM PUSAT PEKANBARU")
+        self.assertEqual((place, via, dept), ("RUMAH SAKIT UMUM PUSAT PEKANBARU", None, "Instalasi Rawat Inap"))
+
+
 class Places(unittest.TestCase):
     def test_kab_named_in_unit(self):
         self.assertEqual(cm.named_kab("PUSKESMAS OKA KAB. FLORES TIMUR", IDX), "5306")
@@ -58,6 +88,7 @@ class Places(unittest.TestCase):
     def test_title_case(self):
         self.assertEqual(cm.title("RS UMUM DAERAH DR. SOEBANDI JEMBER"), "RS Umum Daerah Dr. Soebandi Jember")
         self.assertEqual(cm.title("PUSKESMAS MARIUK/WANAJAYA"), "Puskesmas Mariuk/Wanajaya")
+        self.assertEqual(cm.title("D-III KEPERAWATAN"), "D-III Keperawatan")
 
 
 class HospitalMatching(unittest.TestCase):
