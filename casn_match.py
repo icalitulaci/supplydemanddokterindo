@@ -1,10 +1,15 @@
 """Put the Kemenkes CPNS 2026 openings (formasi, from scripts/fetch_casn.py) on the dashboard map.
 
+Two groups: tenaga medis (doctors and dentists, filtered by qualification, e.g. "Profesi dokter") and
+tenaga kesehatan (nurses, midwives, radiographers, ..., filtered by position, e.g. "Perawat Terampil").
+
 Reads data/casn_formasi.json, dashboard/data.json and data/wilayah_desa.csv.gz; writes dashboard/casn.json.
 
-Each opening has a work unit ("satuan kerja"), the last part of e.g.
+Each opening has a work unit ("satuan kerja"), a path such as
   "DIREKTORAT JENDERAL KESEHATAN LANJUTAN | RUMAH SAKIT UMUM PUSAT DR. KARIADI SEMARANG | RS UMUM DAERAH MIJEN"
-The middle part, when present, is the Kemenkes hospital the opening is filed under ("via").
+  "DIREKTORAT JENDERAL KESEHATAN LANJUTAN | RUMAH SAKIT MATA MAKASSAR | DIREKTORAT MEDIK ... | DEPARTEMEN MEDIK-RS ..."
+The place is the last part that is not an office inside it (direktorat, departemen, instalasi, ...); an earlier
+place is the Kemenkes hospital the opening is filed under ("via"); the innermost office is kept as its department.
 - Hospitals are matched by name to SIRS (non-private hospitals only) and shown on their SIRS pin.
 - Puskesmas name their kab/kota ("PUSKESMAS OKA KAB. FLORES TIMUR") and are usually named after their
   kecamatan or desa, so they are placed at that kecamatan's middle or that desa (scripts/fetch_places.py).
@@ -58,7 +63,7 @@ SPEC_RULES = [
 ]
 LOWER_WORDS = {"dan", "di", "atau", "dengan", "ke", "dari"}
 KEEP_UPPER = {"RS", "RSUD", "RSUP", "RSU", "RSJ", "RSIA", "UPT", "UPTD", "TNI", "II", "III", "IV", "VI", "VII",
-              "SSP", "ICU", "NTB", "PKU", "DTP"}
+              "SSP", "ICU", "NTB", "PKU", "DTP", "KSM", "IGD", "PB"}
 
 
 def title(s):
@@ -71,12 +76,49 @@ def title(s):
         elif i and w.lower() in LOWER_WORDS:
             out.append(w.lower())
         else:
-            out.append("-".join("/".join(p[:1].upper() + p[1:].lower() for p in part.split("/")) for part in w.split("-")))
+            # Each piece of "D-III" or "MARIUK/WANAJAYA" on its own, keeping roman numerals upper case.
+            cap = lambda p: p if p.strip(".,()'") in KEEP_UPPER else p[:1].upper() + p[1:].lower()  # noqa: E731
+            out.append("-".join("/".join(cap(p) for p in part.split("/")) for part in w.split("-")))
     return " ".join(out).replace(" - ", " – ")
 
 
+# Tenaga kesehatan positions: profession (the position without its level) -> English, for the English labels
+PROFESSION_EN = {
+    "RADIOGRAFER": "radiographer", "PERAWAT": "nurse", "BIDAN": "midwife", "APOTEKER": "pharmacist",
+    "ASISTEN APOTEKER": "pharmacy technician", "PENATA ANESTESI": "nurse anaesthetist",
+    "ASISTEN PENATA ANESTESI": "assistant nurse anaesthetist", "PRANATA LABORATORIUM KESEHATAN": "medical lab technologist",
+    "PEREKAM MEDIS": "medical records officer", "TEKNISI TRANSFUSI DARAH": "blood transfusion technician",
+    "TEKNISI ELEKTROMEDIS": "electromedical technician", "FISIOTERAPIS": "physiotherapist", "NUTRISIONIS": "nutritionist",
+    "FISIKAWAN MEDIS": "medical physicist", "TEKNISI GIGI": "dental technician", "OKUPASI TERAPIS": "occupational therapist",
+    "TERAPIS WICARA": "speech therapist", "TERAPIS GIGI DAN MULUT": "dental therapist", "REFRAKSIONIS OPTISIEN": "optometrist",
+    "SANITARIAN": "sanitarian", "EPIDEMIOLOG KESEHATAN": "epidemiologist", "ENTOMOLOG KESEHATAN": "entomologist",
+    "PENYULUH KESEHATAN MASYARAKAT": "health promoter", "ADMINISTRATOR KESEHATAN": "health administrator",
+    "PSIKOLOG KLINIS": "clinical psychologist", "ORTOTIS PROSTETIS": "orthotist-prosthetist",
+}
+LEVELS = r"\s+(TERAMPIL|MAHIR|PENYELIA|PEMULA|AHLI PERTAMA|AHLI MUDA|AHLI MADYA|AHLI UTAMA)$"
+
+
+def education(kualifikasi):
+    """Degree levels a position accepts: 'D-III KEPERAWATAN | ...' -> ['D-III'], 'PROFESI NERS | ...' -> ['Profesi Ners']."""
+    out = []
+    for alt in kualifikasi.upper().split(" | "):
+        m = re.match(r"(D-III|D-IV|S-1|S-2|PROFESI \w+)", alt.strip())
+        level = (title(m.group(1)) if m.group(1).startswith("PROFESI") else m.group(1)) if m else None
+        if level and level not in out:
+            out.append(level)
+    return out
+
+
+def nakes_position(jabatan):
+    """'PERAWAT TERAMPIL' -> (key, 'Perawat Terampil', 'Perawat Terampil (nurse)'). Education is added later."""
+    j = " ".join(jabatan.upper().split())
+    label = title(j)
+    english = PROFESSION_EN.get(re.sub(LEVELS, "", j))
+    return "nakes:" + re.sub(r"[^a-z]", "", j.lower()), label, f"{label} ({english})" if english else label
+
+
 def qualification(text):
-    """Return (key, label_id, label_en, code) for a KUALIFIKASI PENDIDIKAN value.
+    """Return (key, label_id, label_en, code) for a tenaga medis KUALIFIKASI PENDIDIKAN value.
     'PROFESI DOKTER' is key 'dr'; specialists use the dashboard specialty code."""
     q = " ".join(text.upper().split())
     if q == "PROFESI DOKTER":
@@ -97,6 +139,29 @@ def qualification(text):
             return code, f"Dokter spesialis {NAMES_ID[code].lower()} ({code})", f"{NAMES[code]} specialist ({code})", code
     label = title(first)
     return "q:" + re.sub(r"[^a-z]", "", first.lower()), label, label, None
+
+
+# ---------- work unit paths ----------
+OFFICES = ("SEKRETARIAT", "DIREKTORAT", "DEPARTEMEN", "INSTALASI", "BAGIAN", "SUBBAGIAN", "BIDANG", "KELOMPOK",
+           "UNIT ", "KOMITE", "SATUAN", "SMF", "KSM", "TIM ", "SEKSI")
+
+
+def split_satker(satker):
+    """(place, via, department) from a SATUAN KERJA path; the first part is always the Ditjen."""
+    parts = [p.strip() for p in satker.split(" | ")]
+    inner = parts[1:] or parts
+    spots = [i for i, p in enumerate(inner) if not p.upper().startswith(OFFICES)]
+    if not spots:
+        return parts[-1], None, None
+    place = inner[spots[-1]]
+    via = inner[spots[-2]] if len(spots) > 1 else None
+    offices = inner[spots[-1] + 1:]
+    if not offices:
+        return place, via, None
+    # Drop the hospital name some offices repeat: "DEPARTEMEN MEDIK-RS MATA MAKASSAR", "... ANAK RSUP SOERADJI".
+    dept = re.split(r"\s*-\s*", offices[-1])[0]
+    dept = re.sub(r"\s+(RS|RSUP|RSUD)\b.*$", "", dept)
+    return place, via, title(dept)
 
 
 # ---------- kab/kota names ----------
@@ -317,46 +382,78 @@ def build(dashboard=None):
     centers = kab_centers(hospitals, places)
     confirmed = load_confirmed()
 
-    quals, qual_index, jabs, jab_index = [], {}, [], {}
+    quals, qual_index = [], {}
+    notes, note_index, depts, dept_index = [], {}, [], {}
     units, unit_index, rows, review = [], {}, [], []
-    for jabatan, kualifikasi, n, satker in src["rows"]:
-        key, label_id, label_en, code = qualification(kualifikasi)
+
+    def index_of(value, table, index):
+        if value not in index:
+            index[value] = len(table)
+            table.append(value)
+        return index[value]
+
+    for row in src["rows"]:
+        group, jabatan, kualifikasi, n, satker = row if len(row) == 5 else ["medis", *row]
+        if group == "nakes":
+            # Tenaga kesehatan: filtered by position; the note under each opening lists the degrees it accepts.
+            key, label_id, label_en = nakes_position(jabatan)
+            code, short = None, label_id
+            alts = [title(a) for a in kualifikasi.split(" | ")]
+            note = " / ".join(alts[:4]) + (" / …" if len(alts) > 4 else "")
+        else:
+            key, label_id, label_en, code = qualification(kualifikasi)
+            short = {"dr": "Profesi dokter", "drg": "Profesi dokter gigi"}.get(key) or code or label_id
+            note = title(jabatan)
         if key not in qual_index:
             qual_index[key] = len(quals)
-            quals.append({"key": key, "id": label_id, "en": label_en, "code": code, "n": 0, "raw": set()})
-        quals[qual_index[key]]["n"] += n
-        quals[qual_index[key]]["raw"].add(kualifikasi)
-        if jabatan not in jab_index:
-            jab_index[jabatan] = len(jabs)
-            jabs.append(title(jabatan))
-        parts = [p.strip() for p in satker.split(" | ")]
-        place = parts[-1]
-        via = parts[1] if len(parts) == 3 and not parts[1].startswith("SEKRETARIAT") else None
+            quals.append({"key": key, "group": group, "id": label_id, "en": label_en, "short": short, "code": code,
+                          "n": 0, "raw": set(), "edu": []})
+        q = quals[qual_index[key]]
+        q["n"] += n
+        q["raw"].add(kualifikasi)
+        q["edu"] += [e for e in education(kualifikasi) if e not in q["edu"]]
+        place, via, dept = split_satker(satker)
         if (place, via) not in unit_index:
             unit_index[(place, via)] = len(units)
             units.append(make_unit(len(units), place, via, idx, kab_names, pool, by_id, places, centers, confirmed, review))
-        rows.append([unit_index[(place, via)], qual_index[key], jab_index[jabatan], n])
+        rows.append([unit_index[(place, via)], qual_index[key], index_of(note, notes, note_index), n]
+                    + ([index_of(dept, depts, dept_index)] if dept else []))
 
     opening_n = Counter()
-    for u, _, _, n in rows:
+    for u, _, _, n, *_ in rows:
         opening_n[u] += n
     kab_label = {k["id"]: k["kab"] for k in dashboard["kabs"]}
     for r in review:
         r["n"] = opening_n[r.pop("unit")]
         r["kab"] = kab_label.get(r.pop("kab_id"))
-    # Profesi dokter first (the main use), then dentists, then the rest by number of openings.
+    # Tenaga medis first, Profesi dokter (the main use) and dentists at its top; then tenaga kesehatan;
+    # the rest by number of openings.
     first = {"dr": 0, "drg": 1}
-    order = sorted(range(len(quals)), key=lambda i: (first.get(quals[i]["key"], 2), -quals[i]["n"], quals[i]["id"]))
+    order = sorted(range(len(quals)), key=lambda i: (quals[i]["group"] != "medis", first.get(quals[i]["key"], 2),
+                                                     -quals[i]["n"], quals[i]["id"]))
     remap = {old: new for new, old in enumerate(order)}
     for r in rows:
         r[1] = remap[r[1]]
-    quals = [dict(quals[i], raw=sorted(quals[i]["raw"])) for i in order]
+    for q in quals:
+        if q["group"] == "nakes" and q["edu"]:
+            # Positions say which degrees they take: "Perawat Terampil (D-III)".
+            edu = ", ".join(q["edu"][:3]) + (", …" if len(q["edu"]) > 3 else "")
+            q["id"], q["en"] = f"{q['id']} ({edu})", (f"{q['en'][:-1]}, {edu})" if q["en"].endswith(")") else f"{q['en']} ({edu})")
+    quals = [{k: v for k, v in dict(quals[i], raw=sorted(quals[i]["raw"])).items() if k != "edu"} for i in order]
     stats = Counter()
-    for u, _, _, n in rows:
+    for u, _, _, n, *_ in rows:
         stats[f"{units[u]['kind']}:{units[u]['loc'] or 'none'}"] += n
+    groups = Counter()
+    for r in rows:
+        groups[quals[r[1]]["group"]] += r[3]
+    meta = dict(src["meta"], rows=len(src["rows"]), openings=sum(r[3] for r in rows))
+    if "groups" not in meta:  # a download from before tenaga kesehatan was added
+        meta["groups"] = {"medis": {"source": src["meta"]["source"], "title": "Tenaga Medis"}}
+    for g, n in groups.items():
+        meta["groups"][g]["openings"] = n
     out = {
-        "meta": dict(src["meta"], rows=len(src["rows"]), openings=sum(r[3] for r in rows)),
-        "quals": quals, "jabs": jabs, "units": units, "rows": rows,
+        "meta": meta,
+        "quals": quals, "notes": notes, "depts": depts, "units": units, "rows": rows,
         "review": sorted(review, key=lambda r: -r["n"]),
         "stats": dict(sorted(stats.items())),
     }

@@ -5,7 +5,7 @@ Every hospital gets a **need score from 0 to 100 for each specialty. Higher mean
 
 - **Hosted read-only copy:** https://icalitulaci.github.io/supplydemanddokterindo/
 - **Scoring rules:** [`specialist-demand-dashboard-prompt.md`](specialist-demand-dashboard-prompt.md), also explained in the app under "How the score works".
-- **Two maps:** "Hospital map" shows the need scores. "CPNS openings" is a separate map of the Kemenkes CPNS 2026 needs list for medical staff ([casn.kemkes.go.id](https://casn.kemkes.go.id/KebutuhanTeknis.rpd)). It shows only the places with openings, hospitals and puskesmas alike, with the number of openings on each marker. It starts on "Profesi dokter", and any other qualification can be picked. A hospital's details link to its openings, and the openings link back to its need scores. Openings do not change the need score.
+- **Two maps:** "Hospital map" shows the need scores. "CPNS openings" is a separate map of the Kemenkes CPNS 2026 needs lists for tenaga medis ([doctors, dentists, specialists](https://casn.kemkes.go.id/KebutuhanTeknis.rpd)) and tenaga kesehatan ([nurses, midwives, radiographers and others](https://casn.kemkes.go.id/Kebutuhan.rpd)). It shows only the places with openings, hospitals and puskesmas alike, with the number of openings on each marker. It starts on "Profesi dokter". Any other qualification or tenaga kesehatan position can be picked, or all of a group. A hospital's details link to its openings, and the openings link back to its need scores. Openings do not change the need score.
 - **Phones:** the dashboard works on small screens. Filters fold behind a "Filters" button, and hospital details open as a bottom sheet.
 - **Area check options:** under Settings you can choose how "few doctors in this area" is measured: compared with other areas (original), national priority targets (Kemenkes 7 basic specialists and KMK 1277/2024), global recommended ratios (WFSA, Lancet Commission), or doctors reachable within 50 km.
 
@@ -33,7 +33,7 @@ Running locally also lets you save KMK match reviews and spot-check results. The
 | `data/population_kabkota.csv` | Dukcapil (Kemendagri) population per kab/kota | `python scripts/fetch_population.py` |
 | `data/kmk1277_kjsu_kia.csv` | KMK HK.01.07/MENKES/1277/2024 network hospitals and target tiers | `scripts/extract_kmk1277.py` (from the PDF) |
 | `data/spot_check.csv` | Manual spot check of high-need flags | `python scripts/spot_check_sample.py`, then fill in via the app |
-| `data/casn_formasi.json` | SSCASN Kemenkes: CPNS 2026 openings for medical staff (jabatan, qualification, openings, work unit) | `python scripts/fetch_casn.py` |
+| `data/casn_formasi.json` | SSCASN Kemenkes: CPNS 2026 openings for tenaga medis and tenaga kesehatan (group, jabatan, qualification, openings, work unit) | `python scripts/fetch_casn.py` |
 | `data/casn_matches_confirmed.csv` | Hand-checked CPNS work units: SIRS hospital, or kab/kota for hospitals missing from SIRS | edit by hand |
 | `data/wilayah_desa.csv.gz` | Village coordinates from the npm package [geografis](https://github.com/drizki/geografis) 1.3.2 (MIT, Kemendagri codes), used to place puskesmas | `python scripts/fetch_places.py` |
 

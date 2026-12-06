@@ -150,10 +150,14 @@ async function loadCasn() {
   C.places = [...places.values()];
 }
 // Nothing ticked in the qualification filter means every qualification.
-const qualOk = (f, qi) => !f.casn.size || f.casn.has(C.quals[qi].key);
+// "group:medis" / "group:nakes" pick every qualification of tenaga medis or tenaga kesehatan.
+const qualOk = (f, qi) => !f.casn.size || f.casn.has(C.quals[qi].key) || f.casn.has(`group:${C.quals[qi].group}`);
 const qualLabel = qi => lang === "id" ? C.quals[qi].id : C.quals[qi].en;
 // Short text for the filter button: "Profesi dokter", or the specialty code.
-const qualShort = q => ({ dr: "Profesi dokter", drg: "Profesi dokter gigi" })[q.key] || q.code || (lang === "id" ? q.id : q.en);
+const qualShort = q => q.short || q.code || (lang === "id" ? q.id : q.en);
+const GROUPS = ["medis", "nakes"];
+// Label of a qualification filter value, for the legend title.
+const keyLabel = k => k.startsWith("group:") ? t(`casn.all.${k.slice(6)}`) : qualLabel(C.quals.findIndex(q => q.key === k));
 const unitCount = (u, f) => u.rows.reduce((s, r) => s + (qualOk(f, r[1]) ? r[3] : 0), 0);
 const placeCount = (p, f) => p.units.reduce((n, u) => n + unitCount(u, f), 0);
 const kabText = id => { const k = D.kabById.get(id); return k ? `${k.kab}, ${k.prov}` : ""; };
@@ -173,11 +177,14 @@ function openingsHTML(units, f) {
   const all = units.flatMap(u => u.rows.map(r => [u, r])).sort((a, b) => b[1][3] - a[1][3]);
   const on = f.casn.size > 0;
   const hit = on ? all.filter(([, r]) => qualOk(f, r[1])) : all, rest = on ? all.filter(([, r]) => !qualOk(f, r[1])) : [];
-  const li = ([, r]) => `<li><b class="num">${r[3]}×</b> <span>${esc(qualLabel(r[1]))}<span class="note">${esc(C.jabs[r[2]])}</span></span></li>`;
+  // r: [unit, qualification, note (jabatan, or the degrees a position takes), openings, department?]
+  const li = ([, r]) => `<li><b class="num">${r[3]}×</b> <span>${esc(qualLabel(r[1]))}<span class="note">${esc(C.notes[r[2]])}${r[4] != null ? ` · ${esc(C.depts[r[4]])}` : ""}</span></span></li>`;
   return `${hit.length ? `<ul class="openings">${hit.map(li).join("")}</ul>` : ""}
     ${rest.length ? `<details class="openings-more"><summary>${esc(t("casn.other", rest.reduce((s, [, r]) => s + r[3], 0)))}</summary><ul class="openings">${rest.map(li).join("")}</ul></details>` : ""}`;
 }
-const casnFoot = () => `<p class="note">${esc(t("casn.verify"))} <a href="${esc(C.meta.source)}" target="_blank" rel="noopener">${esc(t("casn.official"))}</a> · ${esc(t("casn.scoreNote"))}</p>`;
+// Links to the official lists, one per group.
+const officialLinks = () => `${esc(t("casn.official"))}: ${GROUPS.filter(g => C.meta.groups[g]).map(g => `<a href="${esc(C.meta.groups[g].source)}" target="_blank" rel="noopener">${esc(t(`casn.group.${g}`))}</a>`).join(" · ")}`;
+const casnFoot = () => `<p class="note">${esc(t("casn.verify"))} ${officialLinks()}. ${esc(t("casn.scoreNote"))}</p>`;
 // One box of openings: title, list, which Kemenkes hospital they are filed under, and an optional button.
 function openingsBox(units, f, title, button = "") {
   const total = units.reduce((s, u) => s + u.rows.reduce((n, r) => n + r[3], 0), 0);
@@ -223,7 +230,7 @@ function msHTML(m) {
     <div class="ms-pop" hidden>
       ${m.search ? `<input type="search" placeholder="${esc(t("ms.search"))}" aria-label="${esc(m.label)}">` : ""}
       <div class="ms-actions"><span class="ms-count">${m.values.size ? esc(t("ms.nSel", m.values.size)) : ""}</span><button type="button" class="ghost" data-act="clear">${esc(t("ms.clear"))}</button><button type="button" class="ms-done" data-act="done">${esc(t("close"))}</button></div>
-      <div class="ms-list">${m.options.map(([v, text]) => `<label><input type="checkbox" value="${esc(v)}"${m.values.has(String(v)) ? " checked" : ""}> ${esc(text)}</label>`).join("")}</div>
+      <div class="ms-list">${m.options.map(([v, text]) => `<label${String(v).startsWith("group:") ? ' class="ms-group"' : ""}><input type="checkbox" value="${esc(v)}"${m.values.has(String(v)) ? " checked" : ""}> ${esc(text)}</label>`).join("")}</div>
     </div></div>`;
 }
 function msWire(root) {
@@ -282,7 +289,10 @@ function defineKab() {
 let casnDefaulted = false;
 function defineFilters() {
   if (C) {
-    msDefine("casn", t("f.qual"), t("f.qualAll"), C.quals.map(q => [q.key, `${lang === "id" ? q.id : q.en} · ${num(q.n)}`, qualShort(q)]), { search: true });
+    // Grouped list: "All tenaga medis", its qualifications, then "All tenaga kesehatan" and its positions.
+    msDefine("casn", t("f.qual"), t("f.qualAll"), GROUPS.filter(g => C.meta.groups[g]).flatMap(g => [
+      [`group:${g}`, `${t(`casn.allLong.${g}`)} · ${num(C.meta.groups[g].openings)}`, t(`casn.group.${g}`)],
+      ...C.quals.filter(q => q.group === g).map(q => [q.key, `${lang === "id" ? q.id : q.en} · ${num(q.n)}`, qualShort(q)])]), { search: true });
     // The openings map starts on Profesi dokter; other qualifications can be picked.
     if (!casnDefaulted) { MS.casn.values.add("dr"); casnDefaulted = true; }
   }
@@ -573,7 +583,7 @@ function renderOpeningsLegend(f, items) {
   const el = $("legend");
   el.className = "legend" + (legendMin ? " min" : "");
   const keys = [...f.casn];
-  const what = !keys.length ? t("casn.whatAny") : keys.length === 1 ? qualLabel(C.quals.findIndex(q => q.key === keys[0])) : t("casn.whatMany", keys.length);
+  const what = !keys.length ? t("casn.whatAny") : keys.length === 1 ? keyLabel(keys[0]) : t("casn.whatMany", keys.length);
   const openings = items.reduce((s, x) => s + x[1], 0);
   const unplaced = C.units.filter(u => !u.loc).reduce((s, u) => s + unitCount(u, f), 0);
   el.innerHTML = `
@@ -587,7 +597,7 @@ function renderOpeningsLegend(f, items) {
     <label class="check"><input type="checkbox" id="casnSpots"${showSpots ? " checked" : ""}> ${esc(t("casn.showUnits"))}</label>
     <div class="note">${esc(t("casn.shown", num(openings), num(items.length)))}
       ${unplaced ? `${esc(t("casn.unplaced", num(unplaced)))} <a href="#quality">${esc(t("casn.unplacedLink"))}</a>.` : ""}</div>
-    <div class="note">${esc(t("casn.source", C.meta.downloaded))} <a href="${esc(C.meta.source)}" target="_blank" rel="noopener">${esc(t("casn.official"))}</a></div></div>`;
+    <div class="note">${esc(t("casn.source", C.meta.downloaded))} ${officialLinks()}</div></div>`;
   $("legendToggle").onclick = () => { legendMin = !legendMin; renderOpeningsLegend(f, items); };
   $("casnSpots").onchange = e => { showSpots = e.target.checked; store.set("casnSpots", showSpots ? "1" : "0"); renderMap(); };
   $("casnHosps").onchange = e => { showHosps = e.target.checked; store.set("casnHosps", showHosps ? "1" : "0"); renderMap(); };
